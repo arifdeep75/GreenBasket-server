@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
+import { ObjectId } from "mongodb";
 import { z } from "zod";
 import { auth } from "../config/auth.js";
 import { mongoDb } from "../config/mongo.js";
@@ -17,6 +18,12 @@ const createManagerSchema = z.object({
   email: z.email().trim().toLowerCase(),
   storeName: z.string().trim().min(2).max(100),
   storeAddress: z.string().trim().min(4).max(200),
+});
+
+const transactionQuerySchema = z.object({
+  status: z.enum(["all", "paid", "unpaid", "failed", "cancelled"]).default("all"),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
 });
 
 type RevenueTotal = { _id: null; amount: number };
@@ -92,6 +99,91 @@ adminRouter.get("/overview", requireAuth, requireRole("admin"), async (_req, res
           image: user.image ?? null,
           joinedAt: user.createdAt ?? null,
         })),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.get("/transactions", requireAuth, requireRole("admin"), async (req, res, next) => {
+  try {
+    const parsed = transactionQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new ApiError(400, "Choose a valid payment status and page.", parsed.error.flatten());
+    }
+
+    const { status, page, limit } = parsed.data;
+    const filter = status === "all" ? {} : { paymentStatus: status };
+    const [transactions, totalCount] = await Promise.all([
+      PaymentTransaction.find(filter)
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      PaymentTransaction.countDocuments(filter),
+    ]);
+
+    const customerIds = [...new Set(transactions.map((transaction) => transaction.customerId))];
+    const customerObjectIds = customerIds
+      .filter((id) => /^[a-f\d]{24}$/i.test(id))
+      .map((id) => new ObjectId(id));
+    const checkoutIds = transactions.map((transaction) => transaction.checkoutId);
+    const [users, orders] = await Promise.all([
+      mongoDb
+        .collection("user")
+        .find(
+          { _id: { $in: customerObjectIds } },
+          { projection: { name: 1, email: 1 } },
+        )
+        .toArray(),
+      Order.find({ checkoutId: { $in: checkoutIds } })
+        .select("checkoutId orderNumber")
+        .sort({ createdAt: 1 })
+        .lean(),
+    ]);
+
+    const usersById = new Map(
+      users.map((user) => [
+        String(user._id),
+        {
+          name: typeof user.name === "string" ? user.name : "Unnamed customer",
+          email: typeof user.email === "string" ? user.email : "",
+        },
+      ]),
+    );
+    const orderNumbersByCheckout = new Map<string, string[]>();
+    for (const order of orders) {
+      const orderNumbers = orderNumbersByCheckout.get(order.checkoutId) ?? [];
+      orderNumbers.push(order.orderNumber);
+      orderNumbersByCheckout.set(order.checkoutId, orderNumbers);
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: {
+        transactions: transactions.map((transaction) => ({
+          checkoutId: transaction.checkoutId,
+          transactionId: transaction.transactionId ?? null,
+          orderNumbers: orderNumbersByCheckout.get(transaction.checkoutId) ?? [],
+          customer: usersById.get(transaction.customerId) ?? {
+            name: "Customer account unavailable",
+            email: "",
+          },
+          amount: transaction.amount,
+          currency: transaction.currency,
+          paymentMethod: transaction.paymentMethod,
+          paymentStatus: transaction.paymentStatus,
+          createdAt: transaction.createdAt,
+          paidAt: transaction.paidAt,
+        })),
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit),
+        },
       },
     });
   } catch (error) {

@@ -16,6 +16,7 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | GET | `/` | API information |
 | GET | `/api/health` | Service and MongoDB connection status (`200` when connected, `503` otherwise) |
 | GET | `/api/admin/overview` | Admin-only live account, store, product, order, and paid-revenue totals |
+| GET | `/api/admin/transactions` | Admin-only paginated payment transaction list; supports `status=all|paid|unpaid|failed|cancelled` |
 | POST | `/api/admin/managers` | Admin-only manager and store creation; returns a generated temporary password once |
 | GET | `/api/manager/overview` | Manager-only inventory and order totals for the assigned store |
 | GET | `/api/manager/products` | List active products for the manager's assigned store |

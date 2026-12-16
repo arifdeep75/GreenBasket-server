@@ -18,6 +18,7 @@ const productSchema = new Schema(
     description: { type: String, required: true, trim: true },
     category: { type: String, required: true, trim: true, index: true },
     unit: { type: String, required: true, trim: true },
+    storeId: { type: Schema.Types.ObjectId, ref: "Store", index: true },
     storeName: { type: String, required: true, trim: true },
     storeAddress: { type: String, default: "", trim: true },
     image: { type: String, required: true, trim: true },
@@ -40,6 +41,7 @@ export type ProductLean = {
   description: string;
   category: string;
   unit: string;
+  storeId?: Types.ObjectId;
   storeName: string;
   storeAddress?: string;
   image: string;

@@ -1,5 +1,6 @@
 import { connectToDatabase, disconnectFromDatabase } from "./db.js";
 import { Product } from "../models/product.js";
+import { Store } from "../models/store.js";
 
 /**
  * Seeds a realistic grocery catalogue so the storefront, shop filters and
@@ -298,13 +299,38 @@ const products: SeedProduct[] = [
 async function seedProducts(): Promise<void> {
   await connectToDatabase();
 
+  const storeIds = new Map<string, string>();
+  const storeRecords = new Map<string, string>();
+  for (const product of products) {
+    storeRecords.set(product.storeName, product.storeAddress);
+  }
+
+  for (const [name, address] of storeRecords) {
+    const store = await Store.findOneAndUpdate(
+      { name },
+      {
+        $set: { address, isActive: true },
+        $setOnInsert: { managerId: null },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    ).lean();
+    if (!store) {
+      throw new Error(`Store "${name}" could not be seeded.`);
+    }
+    storeIds.set(name, String(store._id));
+  }
+
   let inserted = 0;
   let updated = 0;
 
   for (const product of products) {
+    const storeId = storeIds.get(product.storeName);
+    if (!storeId) {
+      throw new Error(`Store "${product.storeName}" is missing from the seed data.`);
+    }
     const result = await Product.updateOne(
       { slug: product.slug },
-      { $set: { ...product, isActive: true } },
+      { $set: { ...product, storeId, isActive: true } },
       { upsert: true },
     );
     if (result.upsertedCount > 0) inserted += 1;

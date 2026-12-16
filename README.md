@@ -9,17 +9,20 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 - Local: `http://localhost:5000`
 - Production: _to be added after deployment_
 
-## Endpoints (Milestone 1)
+## Endpoints
 
 | Method | Endpoint | Description |
 | --- | --- | --- |
 | GET | `/` | API information |
 | GET | `/api/health` | Service and MongoDB connection status (`200` when connected, `503` otherwise) |
-| GET | `/api/admin/overview` | Admin-only account counts and recent sign-ups |
-| POST | `/api/admin/managers` | Admin-only manager account creation; returns a generated temporary password once |
+| GET | `/api/admin/overview` | Admin-only live account, store, product, order, and paid-revenue totals |
+| POST | `/api/admin/managers` | Admin-only manager and store creation; returns a generated temporary password once |
+| GET | `/api/manager/overview` | Manager-only inventory and order totals for the assigned store |
+| GET | `/api/customer/overview` | Customer-only order totals and recent orders |
 | GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |
 
 Public sign-up always creates customer accounts. Store managers must be provisioned by an administrator.
+`npm run seed:products` also creates store records and links seeded products to them. Order totals aggregate the `Order` model and remain zero until order placement is implemented.
 
 ## Tech Stack & Packages
 

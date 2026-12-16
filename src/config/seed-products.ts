@@ -287,7 +287,7 @@ const products: SeedProduct[] = [
     unit: "1 litre",
     storeName: "Kazi Bazar Provisions",
     storeAddress: "42 Kazi Bazar Lane, Old Dhaka",
-    image: "/images/products/mustard-oil.jpg",
+    image: "/images/products/mustard-oil-bottle.jpg",
     regularPrice: 340,
     discountPercent: 10,
     stock: 24,

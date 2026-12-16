@@ -1,10 +1,14 @@
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
+import { toNodeHandler } from "better-auth/node";
+import { auth } from "./config/auth.js";
 import { env } from "./config/env.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
+import { adminRouter } from "./routes/admin.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
+import { productRouter } from "./routes/product.routes.js";
 
 export function createApp() {
   const app = express();
@@ -20,6 +24,20 @@ export function createApp() {
       methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     }),
   );
+
+  // Make sure Better Auth can always resolve a client IP for rate limiting, even when
+  // a local proxy (such as the Next.js rewrite) does not forward x-forwarded-for.
+  app.use((req, _res, next) => {
+    if (!req.headers["x-forwarded-for"]) {
+      const address = req.socket.remoteAddress?.replace(/^::ffff:/, "");
+      if (address) req.headers["x-forwarded-for"] = address;
+    }
+    next();
+  });
+
+  // Better Auth must receive the raw request stream before any body parser runs.
+  app.all("/api/auth/*splat", toNodeHandler(auth));
+
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
@@ -33,6 +51,8 @@ export function createApp() {
   });
 
   app.use("/api/health", healthRouter);
+  app.use("/api/admin", adminRouter);
+  app.use("/api/products", productRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

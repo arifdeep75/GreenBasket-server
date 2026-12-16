@@ -18,11 +18,17 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | GET | `/api/admin/overview` | Admin-only live account, store, product, order, and paid-revenue totals |
 | POST | `/api/admin/managers` | Admin-only manager and store creation; returns a generated temporary password once |
 | GET | `/api/manager/overview` | Manager-only inventory and order totals for the assigned store |
+| GET | `/api/manager/products` | List active products for the manager's assigned store |
+| POST | `/api/manager/products` | Add a product to the manager's assigned store (multipart image upload) |
+| PATCH | `/api/manager/products/:id` | Update a product belonging to the manager's assigned store |
+| DELETE | `/api/manager/products/:id` | Deactivate a product belonging to the manager's assigned store |
 | GET | `/api/customer/overview` | Customer-only order totals and recent orders |
+| GET | `/api/uploads/:id` | Read a public product image stored in MongoDB GridFS |
 | GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |
 
 Public sign-up always creates customer accounts. Store managers must be provisioned by an administrator.
 `npm run seed:products` also creates store records and links seeded products to them. Order totals aggregate the `Order` model and remain zero until order placement is implemented.
+Product image uploads accept JPEG, PNG, or WebP files up to 5 MB and are stored in MongoDB GridFS.
 
 ## Tech Stack & Packages
 

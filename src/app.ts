@@ -11,6 +11,7 @@ import { customerRouter } from "./routes/customer.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { managerRouter } from "./routes/manager.routes.js";
 import { productRouter } from "./routes/product.routes.js";
+import { uploadRouter } from "./routes/upload.routes.js";
 
 export function createApp() {
   const app = express();
@@ -56,6 +57,7 @@ export function createApp() {
   app.use("/api/admin", adminRouter);
   app.use("/api/manager", managerRouter);
   app.use("/api/customer", customerRouter);
+  app.use("/api/uploads", uploadRouter);
   app.use("/api/products", productRouter);
 
   app.use(notFoundHandler);

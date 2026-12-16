@@ -134,6 +134,10 @@ adminRouter.post("/managers", requireAuth, requireRole("admin"), async (req, res
     store.managerId = created.user.id;
     store.isActive = true;
     await store.save();
+    await Product.updateMany(
+      { storeName: store.name, storeId: { $exists: false } },
+      { $set: { storeId: store._id, storeAddress: store.address } },
+    );
 
     const promoted = await users.updateOne(
       { email: parsed.data.email, role: "user" },

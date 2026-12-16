@@ -1,6 +1,11 @@
 import { Router } from "express";
 import { Types, type QueryFilter, type SortOrder } from "mongoose";
-import { Product, serializeProduct, type ProductLean } from "../models/product.js";
+import {
+  PRODUCT_CATEGORIES,
+  Product,
+  serializeProduct,
+  type ProductLean,
+} from "../models/product.js";
 import { ApiError } from "../utils/api-error.js";
 
 export const productRouter = Router();
@@ -28,9 +33,9 @@ productRouter.get("/categories", async (_req, res, next) => {
 
     res.json({
       success: true,
-      data: categories.map((category) => ({
-        name: category._id,
-        count: category.count,
+      data: PRODUCT_CATEGORIES.map((name) => ({
+        name,
+        count: categories.find((category) => category._id === name)?.count ?? 0,
       })),
     });
   } catch (error) {

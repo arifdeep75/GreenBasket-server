@@ -48,8 +48,7 @@ Product image uploads accept JPEG, PNG, or WebP files up to 5 MB and are stored 
 
 ```bash
 npm install
-cp .env.example .env
-# Add your MongoDB Atlas connection string to .env
+# Create .env locally with the required settings below and in src/config/env.ts
 npm run dev
 ```
 

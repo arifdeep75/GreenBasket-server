@@ -21,6 +21,8 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | PATCH | `/api/admin/managers/:managerId/status` | Admin-only manager activation control; inactive managers are blocked from protected manager APIs |
 | POST | `/api/admin/managers` | Admin-only manager and store creation; returns a generated temporary password once |
 | GET | `/api/manager/overview` | Manager-only inventory and order totals for the assigned store |
+| GET | `/api/manager/orders` | Manager-only paginated order list and status actions for the assigned store |
+| PATCH | `/api/manager/orders/:id/status` | Advance or cancel an assigned-store order; cancellation restores reserved stock |
 | GET | `/api/manager/products` | List active products for the manager's assigned store |
 | POST | `/api/manager/products` | Add a product to the manager's assigned store (multipart image upload) |
 | PATCH | `/api/manager/products/:id` | Update a product belonging to the manager's assigned store |

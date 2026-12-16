@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { Router, type Request, type RequestHandler } from "express";
 import multer from "multer";
-import { Types } from "mongoose";
+import mongoose, { Types } from "mongoose";
 import { z } from "zod";
-import { Order } from "../models/order.js";
+import { ORDER_STATUSES, Order } from "../models/order.js";
 import { PRODUCT_CATEGORIES, Product, serializeProduct } from "../models/product.js";
 import { Store } from "../models/store.js";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
@@ -16,6 +16,32 @@ const LOW_STOCK_THRESHOLD = 5;
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
 type RevenueTotal = { _id: null; amount: number };
+type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+const managerOrderTransitions: Record<OrderStatus, readonly OrderStatus[]> = {
+  pending: ["confirmed", "processing", "cancelled"],
+  confirmed: ["processing", "cancelled"],
+  processing: ["ready_for_delivery", "cancelled"],
+  ready_for_delivery: ["out_for_delivery", "cancelled"],
+  out_for_delivery: ["delivered"],
+  delivered: [],
+  cancelled: [],
+};
+const managerOrderQuerySchema = z.object({
+  status: z.enum(["all", ...ORDER_STATUSES]).default("all"),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+const managerOrderStatusSchema = z.object({
+  status: z.enum([
+    "confirmed",
+    "processing",
+    "ready_for_delivery",
+    "out_for_delivery",
+    "delivered",
+    "cancelled",
+  ]),
+});
 
 const productInputSchema = z.object({
   name: z.string().trim().min(2).max(100),
@@ -170,6 +196,132 @@ managerRouter.get("/overview", requireAuth, requireRole("manager"), async (req, 
     next(error);
   }
 });
+
+managerRouter.get("/orders", requireAuth, requireRole("manager"), async (req, res, next) => {
+  try {
+    const store = await getAssignedStore(req);
+    const parsed = managerOrderQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new ApiError(400, "Choose a valid order status and page.", parsed.error.flatten());
+    }
+
+    const { status, page, limit } = parsed.data;
+    const filter = {
+      storeId: store._id,
+      ...(status === "all" ? {} : { status }),
+    };
+    const [orders, totalCount] = await Promise.all([
+      Order.find(filter)
+        .select("orderNumber deliveryName createdAt totalAmount paymentStatus status items")
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .lean(),
+      Order.countDocuments(filter),
+    ]);
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: {
+        orders: orders.map((order) => ({
+          id: String(order._id),
+          orderNumber: order.orderNumber,
+          customerName: order.deliveryName,
+          orderDate: order.createdAt,
+          totalAmount: order.totalAmount,
+          paymentStatus: order.paymentStatus,
+          status: order.status,
+          items: order.items.map((item) => ({
+            name: item.name,
+            quantity: item.quantity,
+          })),
+          availableStatuses: managerOrderTransitions[order.status],
+        })),
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+managerRouter.patch(
+  "/orders/:id/status",
+  requireAuth,
+  requireRole("manager"),
+  async (req, res, next) => {
+    try {
+      const store = await getAssignedStore(req);
+      const id = String(req.params.id ?? "");
+      if (!Types.ObjectId.isValid(id)) {
+        throw new ApiError(404, "Order not found.");
+      }
+
+      const parsed = managerOrderStatusSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ApiError(400, "Choose a valid order status.", parsed.error.flatten());
+      }
+
+      const session = await mongoose.startSession();
+      try {
+        const updatedOrder = await session.withTransaction(async () => {
+          const current = await Order.findOne({ _id: id, storeId: store._id }).session(session);
+          if (!current) {
+            throw new ApiError(404, "Order not found in your assigned store.");
+          }
+
+          if (!managerOrderTransitions[current.status].includes(parsed.data.status)) {
+            throw new ApiError(409, "This order cannot move to the selected status.");
+          }
+
+          const updated = await Order.findOneAndUpdate(
+            { _id: id, storeId: store._id, status: current.status },
+            { $set: { status: parsed.data.status } },
+            { new: true, session },
+          );
+          if (!updated) {
+            throw new ApiError(409, "The order changed. Refresh the list and try again.");
+          }
+
+          if (parsed.data.status === "cancelled") {
+            for (const item of current.items) {
+              await Product.updateOne(
+                { _id: item.productId, storeId: store._id },
+                { $inc: { stock: item.quantity } },
+                { session },
+              );
+            }
+          }
+
+          return updated;
+        });
+
+        if (!updatedOrder) {
+          throw new ApiError(409, "The order could not be updated. Refresh the list and try again.");
+        }
+
+        res.setHeader("Cache-Control", "no-store");
+        res.json({
+          success: true,
+          data: {
+            id: String(updatedOrder._id),
+            status: updatedOrder.status,
+          },
+        });
+      } finally {
+        await session.endSession();
+      }
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 managerRouter.get("/products", requireAuth, requireRole("manager"), async (req, res, next) => {
   try {

@@ -79,11 +79,11 @@ export const auth = betterAuth({
   databaseHooks: {
     user: {
       create: {
-        // Self-registration can only create customers or store managers — never admins.
+        // Elevated roles are assigned only by trusted server-side admin flows.
         before: async (user) => ({
           data: {
             ...user,
-            role: user.role === "manager" ? "manager" : "user",
+            role: "user",
           },
         }),
       },

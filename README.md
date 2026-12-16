@@ -15,6 +15,11 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | --- | --- | --- |
 | GET | `/` | API information |
 | GET | `/api/health` | Service and MongoDB connection status (`200` when connected, `503` otherwise) |
+| GET | `/api/admin/overview` | Admin-only account counts and recent sign-ups |
+| POST | `/api/admin/managers` | Admin-only manager account creation; returns a generated temporary password once |
+| GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |
+
+Public sign-up always creates customer accounts. Store managers must be provisioned by an administrator.
 
 ## Tech Stack & Packages
 

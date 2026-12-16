@@ -1,0 +1,56 @@
+# GreenBasket-server
+
+Backend API for **GreenBasket — Smart Grocery Marketplace & Delivery System**.
+
+GreenBasket connects customers with grocery stores so they can browse products, manage a cart, place orders, pay securely, and track delivery. Store Managers manage their own store's products, inventory, and orders, while Admins oversee the platform.
+
+## Live API
+
+- Local: `http://localhost:5000`
+- Production: _to be added after deployment_
+
+## Endpoints (Milestone 1)
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| GET | `/` | API information |
+| GET | `/api/health` | Service and MongoDB connection status (`200` when connected, `503` otherwise) |
+
+## Tech Stack & Packages
+
+- **Runtime:** Node.js, TypeScript (ESM), Express 5
+- **Database:** MongoDB Atlas with Mongoose
+- **Security & validation:** Helmet, CORS, Zod, dotenv
+- **Development:** tsx (watch mode), TypeScript compiler
+- **Authentication (upcoming):** Better Auth with MongoDB adapter
+
+## Getting Started
+
+```bash
+npm install
+cp .env.example .env
+# Add your MongoDB Atlas connection string to .env
+npm run dev
+```
+
+### Environment Variables
+
+| Variable | Purpose |
+| --- | --- |
+| `NODE_ENV` | `development`, `test`, or `production` |
+| `PORT` | API port (default `5000`) |
+| `CLIENT_URL` | Allowed frontend origin for CORS |
+| `MONGODB_URI` | MongoDB Atlas connection string |
+
+`.env` files are git-ignored; only placeholder values belong in `.env.example`.
+
+## Scripts
+
+- `npm run dev` — start the development server with reload
+- `npm run build` — compile TypeScript to `dist/`
+- `npm start` — run the compiled production server
+- `npm run typecheck` — type-check without emitting files
+
+## Related Repository
+
+- Client: [GreenBasket-client](https://github.com/arifdeep75/GreenBasket-client)

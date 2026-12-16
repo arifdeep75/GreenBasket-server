@@ -1,9 +1,12 @@
 import cors from "cors";
 import express from "express";
+import type { Request, Response } from "express";
 import helmet from "helmet";
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./config/auth.js";
+import { connectToDatabase } from "./config/db.js";
 import { env } from "./config/env.js";
+import { connectMongoClient } from "./config/mongo.js";
 import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { adminRouter } from "./routes/admin.routes.js";
@@ -74,4 +77,14 @@ export function createApp() {
   app.use(errorHandler);
 
   return app;
+}
+
+export const app = createApp();
+
+export default async function vercelHandler(
+  req: Request,
+  res: Response,
+): Promise<void> {
+  await Promise.all([connectToDatabase(), connectMongoClient()]);
+  app(req, res);
 }

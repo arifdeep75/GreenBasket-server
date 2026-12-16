@@ -11,7 +11,7 @@ import { customerRouter } from "./routes/customer.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { managerRouter } from "./routes/manager.routes.js";
 import { ordersRouter } from "./routes/orders.routes.js";
-import { paymentsRouter } from "./routes/payments.routes.js";
+import { paymentsRouter, stripeWebhookHandler } from "./routes/payments.routes.js";
 import { productRouter } from "./routes/product.routes.js";
 import { uploadRouter } from "./routes/upload.routes.js";
 
@@ -42,6 +42,12 @@ export function createApp() {
 
   // Better Auth must receive the raw request stream before any body parser runs.
   app.all("/api/auth/*splat", toNodeHandler(auth));
+
+  app.post(
+    "/api/payments/stripe/webhook",
+    express.raw({ type: "application/json" }),
+    stripeWebhookHandler,
+  );
 
   app.use(express.json({ limit: "1mb" }));
   app.use(express.urlencoded({ extended: true, limit: "1mb" }));

@@ -9,7 +9,7 @@ export type FinalPaymentStatus = "paid" | "failed" | "cancelled";
 export async function finalizeCheckout(
   checkoutId: string,
   paymentStatus: FinalPaymentStatus,
-  validationId?: string,
+  transactionId?: string,
 ) {
   const session = await mongoose.startSession();
   let finalPayment = null;
@@ -30,7 +30,10 @@ export async function finalizeCheckout(
             $set: {
               paymentStatus,
               ...(paymentStatus === "paid"
-                ? { paidAt: new Date(), validationId: validationId ?? null }
+                ? {
+                    paidAt: new Date(),
+                    ...(transactionId ? { transactionId } : {}),
+                  }
                 : {}),
             },
           },
@@ -47,7 +50,7 @@ export async function finalizeCheckout(
             {
               $set: {
                 paymentStatus: "paid",
-                transactionId: current.transactionId ?? null,
+                transactionId: transactionId ?? finalPayment.transactionId ?? null,
                 paidAt: finalPayment.paidAt,
               },
             },

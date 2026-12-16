@@ -11,7 +11,7 @@ export const ORDER_STATUSES = [
 ] as const;
 
 export const PAYMENT_STATUSES = ["paid", "unpaid", "failed", "cancelled"] as const;
-export const PAYMENT_METHODS = ["sslcommerz", "cash_on_delivery"] as const;
+export const PAYMENT_METHODS = ["stripe", "cash_on_delivery", "sslcommerz"] as const;
 
 const orderItemSchema = new Schema(
   {

@@ -37,15 +37,9 @@ const envSchema = z.object({
   SMTP_USER: optionalString,
   SMTP_PASS: optionalString,
 
-  // SSLCommerz hosted checkout (leave unset to disable online payment; COD remains available)
-  SSLCOMMERZ_STORE_ID: optionalString,
-  SSLCOMMERZ_STORE_PASSWORD: optionalString,
-  SSLCOMMERZ_IS_LIVE: z
-    .preprocess(
-      (value) => (typeof value === "string" ? value.toLowerCase() : value),
-      z.enum(["true", "false"]).default("false"),
-    )
-    .transform((value) => value === "true"),
+  // Stripe Checkout (both values are required to enable online payments)
+  STRIPE_SECRET_KEY: optionalString,
+  STRIPE_WEBHOOK_SECRET: optionalString,
 
   // Admin seed
   ADMIN_NAME: z.string().trim().min(2).default("GreenBasket Admin"),
@@ -63,9 +57,9 @@ if (!parsed.success) {
   process.exit(1);
 }
 
-if (Boolean(parsed.data.SSLCOMMERZ_STORE_ID) !== Boolean(parsed.data.SSLCOMMERZ_STORE_PASSWORD)) {
+if (Boolean(parsed.data.STRIPE_SECRET_KEY) !== Boolean(parsed.data.STRIPE_WEBHOOK_SECRET)) {
   console.error("Invalid environment configuration:");
-  console.error("- Set both SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD, or leave both empty.");
+  console.error("- Set both STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, or leave both empty.");
   process.exit(1);
 }
 

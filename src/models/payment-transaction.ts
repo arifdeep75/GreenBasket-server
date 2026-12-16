@@ -9,10 +9,10 @@ const paymentTransactionSchema = new Schema(
     paymentMethod: { type: String, enum: PAYMENT_METHODS, required: true },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: "unpaid", index: true },
     transactionId: { type: String, default: undefined, index: true },
+    stripeSessionId: { type: String, default: undefined },
     amount: { type: Number, required: true, min: 0 },
     deliveryFee: { type: Number, required: true, min: 0, default: 0 },
     currency: { type: String, required: true, default: "BDT" },
-    validationId: { type: String, default: null },
     paidAt: { type: Date, default: null },
   },
   {
@@ -25,6 +25,10 @@ paymentTransactionSchema.index(
   { transactionId: 1 },
   { unique: true, sparse: true, name: "sslcommerz_transaction_id_unique" },
 );
+paymentTransactionSchema.index(
+  { stripeSessionId: 1 },
+  { unique: true, sparse: true, name: "stripe_checkout_session_id_unique" },
+);
 
 export type PaymentTransactionLean = {
   _id: Types.ObjectId;
@@ -34,10 +38,10 @@ export type PaymentTransactionLean = {
   paymentMethod: (typeof PAYMENT_METHODS)[number];
   paymentStatus: (typeof PAYMENT_STATUSES)[number];
   transactionId?: string;
+  stripeSessionId?: string;
   amount: number;
   deliveryFee: number;
   currency: string;
-  validationId: string | null;
   paidAt: Date | null;
   createdAt: Date;
 };

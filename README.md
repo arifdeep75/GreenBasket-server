@@ -25,10 +25,9 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | DELETE | `/api/manager/products/:id` | Deactivate a product belonging to the manager's assigned store |
 | GET | `/api/customer/overview` | Customer-only order totals and recent orders |
 | POST | `/api/orders/checkout` | Customer checkout; verifies prices and stock, creates store-specific orders, and starts payment |
-| GET | `/api/payments/options` | Public availability of SSLCommerz and cash on delivery |
+| GET | `/api/payments/options` | Public availability of Stripe and cash on delivery |
 | GET | `/api/payments/checkout/:checkoutId` | Customer-only payment and order status |
-| GET/POST | `/api/payments/success`, `/fail`, `/cancel` | SSLCommerz payment callbacks |
-| POST | `/api/payments/ipn` | SSLCommerz server-to-server payment notification |
+| POST | `/api/payments/stripe/webhook` | Stripe-signed payment and checkout-expiration events |
 | GET | `/api/uploads/:id` | Read a public product image stored in MongoDB GridFS |
 | GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |
 
@@ -60,17 +59,20 @@ npm run dev
 | `PORT` | API port (default `5000`) |
 | `CLIENT_URL` | Allowed frontend origin for CORS |
 | `MONGODB_URI` | MongoDB Atlas connection string |
-| `SSLCOMMERZ_STORE_ID` | SSLCommerz merchant store ID; leave blank to disable online payment |
-| `SSLCOMMERZ_STORE_PASSWORD` | SSLCommerz merchant password; keep it only in the ignored `.env` |
-| `SSLCOMMERZ_IS_LIVE` | `false` for sandbox (default), `true` for live payments |
+| `STRIPE_SECRET_KEY` | Stripe secret API key; keep it only in the ignored `.env` |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret; keep it only in the ignored `.env` |
 
-`.env` files are git-ignored; only placeholder values belong in `.env.example`.
-Configure the SSLCommerz success, fail, cancel, and IPN URLs as
-`https://<your-api-origin>/api/payments/success`,
-`https://<your-api-origin>/api/payments/fail`,
-`https://<your-api-origin>/api/payments/cancel`, and
-`https://<your-api-origin>/api/payments/ipn`. Online payment requires SSLCommerz
-credentials; cash on delivery remains available without them.
+Both Stripe values must be configured to enable card checkout. Checkout sessions
+charge in BDT; verify that your Stripe account can process this currency. In
+Stripe Dashboard, configure the webhook URL as
+`https://<your-api-origin>/api/payments/stripe/webhook` and subscribe to
+`checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+`checkout.session.async_payment_failed`, and `checkout.session.expired`.
+For local development, forward events with
+`stripe listen --forward-to localhost:5000/api/payments/stripe/webhook` and use
+the signing secret printed by Stripe CLI in your local `.env`. Stripe account
+availability depends on the registered business country; see
+https://stripe.com/global. Cash on delivery works without Stripe credentials.
 
 ## Scripts
 

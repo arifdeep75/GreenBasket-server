@@ -2,13 +2,12 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { Router } from "express";
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
-import { env } from "../config/env.js";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
-import { Order, PAYMENT_METHODS } from "../models/order.js";
+import { Order } from "../models/order.js";
 import { PaymentTransaction } from "../models/payment-transaction.js";
 import { calculateDiscountedPrice, Product } from "../models/product.js";
 import { Store } from "../models/store.js";
-import { createSSLCommerzSession } from "../services/sslcommerz.js";
+import { createStripeCheckoutSession, isStripeConfigured } from "../services/stripe.js";
 import { ApiError } from "../utils/api-error.js";
 import { finalizeCheckout } from "../services/checkout-workflow.js";
 
@@ -16,10 +15,11 @@ export const ordersRouter = Router();
 
 const FREE_DELIVERY_THRESHOLD = 1000;
 const DELIVERY_FEE = 60;
+const CHECKOUT_PAYMENT_METHODS = ["stripe", "cash_on_delivery"] as const;
 
 const checkoutSchema = z.object({
   checkoutId: z.string().uuid(),
-  paymentMethod: z.enum(PAYMENT_METHODS),
+  paymentMethod: z.enum(CHECKOUT_PAYMENT_METHODS),
   items: z
     .array(
       z.object({
@@ -71,8 +71,7 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
     }
     const input = parsed.data;
 
-    if (input.paymentMethod === "sslcommerz" &&
-        (!env.SSLCOMMERZ_STORE_ID || !env.SSLCOMMERZ_STORE_PASSWORD)) {
+    if (input.paymentMethod === "stripe" && !isStripeConfigured()) {
       throw new ApiError(503, "Online payment is not configured. Choose cash on delivery or contact the administrator.");
     }
 
@@ -160,10 +159,6 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
       allocatedDeliveryFee = roundMoney(allocatedDeliveryFee + group.deliveryFee);
     });
     const totalAmount = roundMoney(subtotal + deliveryFee);
-    const transactionId =
-      input.paymentMethod === "sslcommerz"
-        ? `GB${randomBytes(9).toString("hex").toUpperCase()}`
-        : undefined;
     const session = await mongoose.startSession();
     let createdOrderNumbers: string[] = [];
 
@@ -207,7 +202,7 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
           paymentMethod: input.paymentMethod,
           status: "pending" as const,
           paymentStatus: "unpaid" as const,
-          transactionId: transactionId ?? null,
+          transactionId: null,
           paidAt: null,
         }));
         const orders = await Order.insertMany(orderDocuments, { session });
@@ -221,7 +216,6 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
               orderIds: orders.map((order) => order._id),
               paymentMethod: input.paymentMethod,
               paymentStatus: "unpaid",
-              ...(transactionId ? { transactionId } : {}),
               amount: totalAmount,
               deliveryFee,
               currency: "BDT",
@@ -249,22 +243,21 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
     }
 
     try {
-      if (!transactionId) {
-        throw new Error("SSLCommerz checkout was started without a transaction ID.");
-      }
-      const gatewayUrl = await createSSLCommerzSession({
-        transactionId,
+      const stripeSession = await createStripeCheckoutSession({
+        checkoutId: input.checkoutId,
         amount: totalAmount,
-        customer: {
-          name: input.delivery.name,
-          email: customer.email,
-          phone: input.delivery.phone,
-          address: input.delivery.address,
-          city: input.delivery.city,
-          postcode: input.delivery.postcode,
-        },
         itemCount: totalQuantity,
+        storeCount: checkoutGroups.length,
+        customerEmail: customer.email,
       });
+
+      const linkedSession = await PaymentTransaction.updateOne(
+        { checkoutId: input.checkoutId, paymentStatus: "unpaid" },
+        { $set: { stripeSessionId: stripeSession.id } },
+      );
+      if (linkedSession.modifiedCount !== 1) {
+        throw new Error("The Stripe checkout session couldn't be linked to its payment record.");
+      }
 
       res.status(201).json({
         success: true,
@@ -274,7 +267,7 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
           paymentMethod: input.paymentMethod,
           paymentStatus: "unpaid",
           totalAmount,
-          gatewayUrl,
+          gatewayUrl: stripeSession.url,
         },
       });
     } catch (error) {

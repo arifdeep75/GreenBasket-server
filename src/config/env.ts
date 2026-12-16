@@ -37,6 +37,16 @@ const envSchema = z.object({
   SMTP_USER: optionalString,
   SMTP_PASS: optionalString,
 
+  // SSLCommerz hosted checkout (leave unset to disable online payment; COD remains available)
+  SSLCOMMERZ_STORE_ID: optionalString,
+  SSLCOMMERZ_STORE_PASSWORD: optionalString,
+  SSLCOMMERZ_IS_LIVE: z
+    .preprocess(
+      (value) => (typeof value === "string" ? value.toLowerCase() : value),
+      z.enum(["true", "false"]).default("false"),
+    )
+    .transform((value) => value === "true"),
+
   // Admin seed
   ADMIN_NAME: z.string().trim().min(2).default("GreenBasket Admin"),
   ADMIN_EMAIL: z.email().default("admin@greenbasket.com"),
@@ -50,6 +60,12 @@ if (!parsed.success) {
   for (const issue of parsed.error.issues) {
     console.error(`- ${issue.path.join(".") || "env"}: ${issue.message}`);
   }
+  process.exit(1);
+}
+
+if (Boolean(parsed.data.SSLCOMMERZ_STORE_ID) !== Boolean(parsed.data.SSLCOMMERZ_STORE_PASSWORD)) {
+  console.error("Invalid environment configuration:");
+  console.error("- Set both SSLCOMMERZ_STORE_ID and SSLCOMMERZ_STORE_PASSWORD, or leave both empty.");
   process.exit(1);
 }
 

@@ -11,6 +11,7 @@ export const ORDER_STATUSES = [
 ] as const;
 
 export const PAYMENT_STATUSES = ["paid", "unpaid", "failed", "cancelled"] as const;
+export const PAYMENT_METHODS = ["sslcommerz", "cash_on_delivery"] as const;
 
 const orderItemSchema = new Schema(
   {
@@ -25,11 +26,18 @@ const orderItemSchema = new Schema(
 const orderSchema = new Schema(
   {
     orderNumber: { type: String, required: true, unique: true, trim: true },
+    checkoutId: { type: String, required: true, index: true },
     customerId: { type: String, required: true, index: true },
     storeId: { type: Schema.Types.ObjectId, ref: "Store", required: true, index: true },
     storeName: { type: String, required: true, trim: true },
+    deliveryName: { type: String, required: true, trim: true },
+    deliveryPhone: { type: String, required: true, trim: true },
+    deliveryAddress: { type: String, required: true, trim: true },
     items: { type: [orderItemSchema], required: true },
+    subtotal: { type: Number, required: true, min: 0 },
+    deliveryFee: { type: Number, required: true, min: 0, default: 0 },
     totalAmount: { type: Number, required: true, min: 0 },
+    paymentMethod: { type: String, enum: PAYMENT_METHODS, required: true },
     status: { type: String, enum: ORDER_STATUSES, default: "pending", index: true },
     paymentStatus: { type: String, enum: PAYMENT_STATUSES, default: "unpaid", index: true },
     transactionId: { type: String, default: null, index: true },
@@ -44,16 +52,23 @@ const orderSchema = new Schema(
 export type OrderLean = {
   _id: Types.ObjectId;
   orderNumber: string;
+  checkoutId: string;
   customerId: string;
   storeId: Types.ObjectId;
   storeName: string;
+  deliveryName: string;
+  deliveryPhone: string;
+  deliveryAddress: string;
   items: {
     productId: Types.ObjectId;
     name: string;
     quantity: number;
     unitPrice: number;
   }[];
+  subtotal: number;
+  deliveryFee: number;
   totalAmount: number;
+  paymentMethod: (typeof PAYMENT_METHODS)[number];
   status: (typeof ORDER_STATUSES)[number];
   paymentStatus: (typeof PAYMENT_STATUSES)[number];
   transactionId: string | null;

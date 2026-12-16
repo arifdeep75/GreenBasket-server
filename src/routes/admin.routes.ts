@@ -4,6 +4,7 @@ import { z } from "zod";
 import { auth } from "../config/auth.js";
 import { mongoDb } from "../config/mongo.js";
 import { Order } from "../models/order.js";
+import { PaymentTransaction } from "../models/payment-transaction.js";
 import { Product } from "../models/product.js";
 import { Store } from "../models/store.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
@@ -53,9 +54,9 @@ adminRouter.get("/overview", requireAuth, requireRole("admin"), async (_req, res
       Order.countDocuments(),
       Order.countDocuments({ status: "pending" }),
       Order.countDocuments({ status: "delivered" }),
-      Order.aggregate<RevenueTotal>([
+      PaymentTransaction.aggregate<RevenueTotal>([
         { $match: { paymentStatus: "paid" } },
-        { $group: { _id: null, amount: { $sum: "$totalAmount" } } },
+        { $group: { _id: null, amount: { $sum: "$amount" } } },
       ]),
       users
         .find({}, { projection: { name: 1, email: 1, role: 1, image: 1, createdAt: 1 } })

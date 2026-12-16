@@ -23,11 +23,16 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | PATCH | `/api/manager/products/:id` | Update a product belonging to the manager's assigned store |
 | DELETE | `/api/manager/products/:id` | Deactivate a product belonging to the manager's assigned store |
 | GET | `/api/customer/overview` | Customer-only order totals and recent orders |
+| POST | `/api/orders/checkout` | Customer checkout; verifies prices and stock, creates store-specific orders, and starts payment |
+| GET | `/api/payments/options` | Public availability of SSLCommerz and cash on delivery |
+| GET | `/api/payments/checkout/:checkoutId` | Customer-only payment and order status |
+| GET/POST | `/api/payments/success`, `/fail`, `/cancel` | SSLCommerz payment callbacks |
+| POST | `/api/payments/ipn` | SSLCommerz server-to-server payment notification |
 | GET | `/api/uploads/:id` | Read a public product image stored in MongoDB GridFS |
 | GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |
 
 Public sign-up always creates customer accounts. Store managers must be provisioned by an administrator.
-`npm run seed:products` also creates store records and links seeded products to them. Order totals aggregate the `Order` model and remain zero until order placement is implemented.
+`npm run seed:products` also creates store records and links seeded products to them. Checkout verifies current product prices and stock, reserves inventory transactionally, and creates one order per store for multi-store baskets. Paid revenue is aggregated from successful payment transaction records.
 Product image uploads accept JPEG, PNG, or WebP files up to 5 MB and are stored in MongoDB GridFS.
 
 ## Tech Stack & Packages
@@ -55,8 +60,17 @@ npm run dev
 | `PORT` | API port (default `5000`) |
 | `CLIENT_URL` | Allowed frontend origin for CORS |
 | `MONGODB_URI` | MongoDB Atlas connection string |
+| `SSLCOMMERZ_STORE_ID` | SSLCommerz merchant store ID; leave blank to disable online payment |
+| `SSLCOMMERZ_STORE_PASSWORD` | SSLCommerz merchant password; keep it only in the ignored `.env` |
+| `SSLCOMMERZ_IS_LIVE` | `false` for sandbox (default), `true` for live payments |
 
 `.env` files are git-ignored; only placeholder values belong in `.env.example`.
+Configure the SSLCommerz success, fail, cancel, and IPN URLs as
+`https://<your-api-origin>/api/payments/success`,
+`https://<your-api-origin>/api/payments/fail`,
+`https://<your-api-origin>/api/payments/cancel`, and
+`https://<your-api-origin>/api/payments/ipn`. Online payment requires SSLCommerz
+credentials; cash on delivery remains available without them.
 
 ## Scripts
 

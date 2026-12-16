@@ -73,6 +73,12 @@ export const auth = betterAuth({
         defaultValue: "user",
         input: true,
       },
+      isActive: {
+        type: "boolean",
+        required: false,
+        defaultValue: true,
+        input: false,
+      },
     },
   },
 
@@ -84,6 +90,7 @@ export const auth = betterAuth({
           data: {
             ...user,
             role: "user",
+            isActive: user.isActive ?? true,
           },
         }),
       },

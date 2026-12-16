@@ -10,6 +10,7 @@ export type AuthenticatedRequest = Request & {
     email: string;
     image?: string | null;
     role: UserRole;
+    isActive: boolean;
   };
   authSessionId?: string;
 };
@@ -31,6 +32,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       email: session.user.email,
       image: session.user.image ?? null,
       role: (session.user.role ?? "user") as UserRole,
+      isActive: session.user.isActive !== false,
     };
     typedReq.authSessionId = session.session.id;
     next();
@@ -50,6 +52,11 @@ export function requireRole(...roles: UserRole[]): RequestHandler {
 
     if (!roles.includes(user.role)) {
       next(new ApiError(403, "You do not have permission to access this resource."));
+      return;
+    }
+
+    if (user.role === "manager" && !user.isActive) {
+      next(new ApiError(403, "This manager account has been deactivated."));
       return;
     }
 

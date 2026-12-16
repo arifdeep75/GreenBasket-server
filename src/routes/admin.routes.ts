@@ -20,6 +20,10 @@ const createManagerSchema = z.object({
   storeAddress: z.string().trim().min(4).max(200),
 });
 
+const managerStatusSchema = z.object({
+  isActive: z.boolean(),
+});
+
 const transactionQuerySchema = z.object({
   status: z.enum(["all", "paid", "unpaid", "failed", "cancelled"]).default("all"),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
@@ -190,6 +194,84 @@ adminRouter.get("/transactions", requireAuth, requireRole("admin"), async (req, 
     next(error);
   }
 });
+
+adminRouter.get("/managers", requireAuth, requireRole("admin"), async (_req, res, next) => {
+  try {
+    const users = mongoDb.collection("user");
+    const managers = await users
+      .find(
+        { role: "manager" },
+        { projection: { name: 1, email: 1, isActive: 1, createdAt: 1 } },
+      )
+      .sort({ createdAt: -1 })
+      .toArray();
+    const managerIds = managers.map((manager) => String(manager._id));
+    const stores = managerIds.length
+      ? await Store.find({ managerId: { $in: managerIds } })
+          .select("managerId name address")
+          .lean()
+      : [];
+    const storesByManager = new Map<string, { name: string; address: string }>();
+    for (const store of stores) {
+      if (store.managerId) {
+        storesByManager.set(store.managerId, {
+          name: store.name,
+          address: store.address,
+        });
+      }
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: managers.map((manager) => ({
+        id: String(manager._id),
+        name: typeof manager.name === "string" ? manager.name : "Unnamed manager",
+        email: typeof manager.email === "string" ? manager.email : "",
+        isActive: manager.isActive !== false,
+        store: storesByManager.get(String(manager._id)) ?? null,
+        createdAt: manager.createdAt ?? null,
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.patch(
+  "/managers/:managerId/status",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res, next) => {
+    try {
+      const managerId = String(req.params.managerId ?? "");
+      if (!/^[a-f\d]{24}$/i.test(managerId)) {
+        throw new ApiError(404, "Store manager not found.");
+      }
+
+      const parsed = managerStatusSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ApiError(400, "Choose whether this manager account should be active.");
+      }
+
+      const result = await mongoDb.collection("user").updateOne(
+        { _id: new ObjectId(managerId), role: "manager" },
+        { $set: { isActive: parsed.data.isActive, updatedAt: new Date() } },
+      );
+      if (result.matchedCount !== 1) {
+        throw new ApiError(404, "Store manager not found.");
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        success: true,
+        data: { id: managerId, isActive: parsed.data.isActive },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
 
 adminRouter.post("/managers", requireAuth, requireRole("admin"), async (req, res, next) => {
   try {

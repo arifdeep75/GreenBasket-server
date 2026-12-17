@@ -30,6 +30,8 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | GET | `/api/customer/overview` | Customer-only order totals and recent orders |
 | GET | `/api/customer/orders` | Customer-only paginated order history with items, delivery details, payment status, and status filter |
 | PATCH | `/api/customer/orders/:id/cancel` | Customer-only cancellation for eligible unpaid orders; restores reserved stock and cancels the payment record when every linked order is cancelled |
+| GET | `/api/ai/status` | Reports whether the Gemini grocery assistant has an API key configured |
+| POST | `/api/ai/chat` | Gemini grocery assistant: answers grocery questions and recommends in-stock catalogue products |
 | POST | `/api/orders/checkout` | Customer checkout; verifies prices and stock, creates store-specific orders, and starts payment |
 | GET | `/api/payments/options` | Public availability of Stripe and cash on delivery |
 | GET | `/api/payments/checkout/:checkoutId` | Customer-only payment and order status |
@@ -67,6 +69,14 @@ npm run dev
 | `MONGODB_URI` | MongoDB Atlas connection string |
 | `STRIPE_SECRET_KEY` | Stripe secret API key; keep it only in the ignored `.env` |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret; keep it only in the ignored `.env` |
+| `GEMINI_API_KEY` | Google Gemini API key from Google AI Studio for the grocery assistant (server-side only) |
+| `GEMINI_MODEL` | Gemini model name (default `gemini-2.5-flash`) |
+| `GEMINI_API_BASE_URL` | Gemini API base URL (default `https://generativelanguage.googleapis.com`) |
+
+The grocery assistant stays disabled, and `/api/ai/status` reports
+`available: false`, until `GEMINI_API_KEY` is set on the server. The key is
+never sent to the browser. Chat requests are rate-limited per IP and answered
+with in-stock products from the live catalogue.
 
 Both Stripe values must be configured to enable card checkout. Checkout sessions
 charge in BDT; verify that your Stripe account can process this currency. In

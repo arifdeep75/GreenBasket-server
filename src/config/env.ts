@@ -46,6 +46,12 @@ const envSchema = z.object({
   STRIPE_SECRET_KEY: optionalString,
   STRIPE_WEBHOOK_SECRET: optionalString,
 
+  // Google Gemini grocery assistant (optional; the assistant reports itself as
+  // unavailable until a key is configured on the server)
+  GEMINI_API_KEY: optionalString,
+  GEMINI_MODEL: z.string().trim().min(1).default("gemini-2.5-flash"),
+  GEMINI_API_BASE_URL: originUrl.default("https://generativelanguage.googleapis.com"),
+
   // Admin seed
   ADMIN_NAME: z.string().trim().min(2).default("GreenBasket Admin"),
   ADMIN_EMAIL: z.email().default("admin@greenbasket.com"),

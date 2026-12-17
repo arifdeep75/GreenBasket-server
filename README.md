@@ -28,6 +28,8 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | PATCH | `/api/manager/products/:id` | Update a product belonging to the manager's assigned store |
 | DELETE | `/api/manager/products/:id` | Deactivate a product belonging to the manager's assigned store |
 | GET | `/api/customer/overview` | Customer-only order totals and recent orders |
+| GET | `/api/customer/orders` | Customer-only paginated order history with items, delivery details, payment status, and status filter |
+| PATCH | `/api/customer/orders/:id/cancel` | Customer-only cancellation for eligible unpaid orders; restores reserved stock and cancels the payment record when every linked order is cancelled |
 | POST | `/api/orders/checkout` | Customer checkout; verifies prices and stock, creates store-specific orders, and starts payment |
 | GET | `/api/payments/options` | Public availability of Stripe and cash on delivery |
 | GET | `/api/payments/checkout/:checkoutId` | Customer-only payment and order status |

@@ -168,92 +168,111 @@ aiRouter.post("/chat", async (req, res, next) => {
     ];
 
     const endpoint = `${env.GEMINI_API_BASE_URL}/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-
-    let geminiResponse: Response;
-    try {
-      geminiResponse = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: buildSystemInstruction(catalogue) }],
-          },
-          contents,
-          generationConfig: {
-            temperature: 0.6,
-            maxOutputTokens: 1024,
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: "OBJECT",
-              properties: {
-                reply: {
-                  type: "STRING",
-                  description: "The helpful grocery reply shown to the customer.",
-                },
-                productIds: {
-                  type: "ARRAY",
-                  description: "Up to 6 recommended product ids from the catalogue.",
-                  items: { type: "STRING" },
-                },
-              },
-              required: ["reply", "productIds"],
+    const requestBody = JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: buildSystemInstruction(catalogue) }],
+      },
+      contents,
+      generationConfig: {
+        temperature: 0.6,
+        maxOutputTokens: 1024,
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: "OBJECT",
+          properties: {
+            reply: {
+              type: "STRING",
+              description: "The helpful grocery reply shown to the customer.",
+            },
+            productIds: {
+              type: "ARRAY",
+              description: "Up to 6 recommended product ids from the catalogue.",
+              items: { type: "STRING" },
             },
           },
-        }),
-        signal: AbortSignal.timeout(25_000),
-      });
-    } catch (error) {
-      if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
-        throw new ApiError(504, "The AI assistant took too long to respond. Please try again.");
+          required: ["reply", "productIds"],
+        },
+      },
+    });
+
+    const MAX_ATTEMPTS = 2;
+    let text = "";
+
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      let geminiResponse: Response;
+      try {
+        geminiResponse = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: requestBody,
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (error) {
+        const isTimeout =
+          error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+        if (attempt < MAX_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
+        }
+        if (isTimeout) {
+          throw new ApiError(504, "The AI assistant took too long to respond. Please try again.");
+        }
+        console.error("[ai] Gemini request failed:", error);
+        throw new ApiError(502, "The AI assistant couldn't be reached. Please try again in a moment.");
       }
-      console.error("[ai] Gemini request failed:", error);
-      throw new ApiError(502, "The AI assistant couldn't be reached. Please try again in a moment.");
-    }
 
-    const rawText = await geminiResponse.text();
-    let payload: GeminiPayload = {};
-    try {
-      payload = JSON.parse(rawText) as GeminiPayload;
-    } catch {
-      payload = {};
-    }
+      const rawText = await geminiResponse.text();
+      let payload: GeminiPayload = {};
+      try {
+        payload = JSON.parse(rawText) as GeminiPayload;
+      } catch {
+        payload = {};
+      }
 
-    if (!geminiResponse.ok) {
-      if (geminiResponse.status === 429) {
+      if (!geminiResponse.ok) {
+        if (geminiResponse.status === 429) {
+          throw new ApiError(
+            429,
+            "The AI assistant is handling a lot of requests right now. Please wait a moment and try again.",
+          );
+        }
+        if ([400, 401, 403, 404].includes(geminiResponse.status)) {
+          console.error(
+            `[ai] Gemini rejected the request (${geminiResponse.status}):`,
+            payload.error?.status ?? "unknown",
+            payload.error?.message ?? rawText.slice(0, 200),
+          );
+          throw new ApiError(
+            502,
+            "The AI assistant couldn't authenticate with Google Gemini. Ask the administrator to check GEMINI_API_KEY and GEMINI_MODEL.",
+          );
+        }
+        console.error(`[ai] Gemini error (${geminiResponse.status}, attempt ${attempt}):`, rawText.slice(0, 200));
+        if (attempt < MAX_ATTEMPTS && geminiResponse.status >= 500) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          continue;
+        }
+        throw new ApiError(502, "The AI assistant is temporarily unavailable. Please try again shortly.");
+      }
+
+      if (payload.promptFeedback?.blockReason) {
         throw new ApiError(
-          429,
-          "The AI assistant is handling a lot of requests right now. Please wait a moment and try again.",
+          422,
+          "That request couldn't be answered. Try rephrasing your grocery question.",
         );
       }
-      if ([400, 401, 403, 404].includes(geminiResponse.status)) {
-        console.error(
-          `[ai] Gemini rejected the request (${geminiResponse.status}):`,
-          payload.error?.status ?? "unknown",
-          payload.error?.message ?? rawText.slice(0, 200),
-        );
-        throw new ApiError(
-          502,
-          "The AI assistant couldn't authenticate with Google Gemini. Ask the administrator to check GEMINI_API_KEY and GEMINI_MODEL.",
-        );
+
+      const candidate = payload.candidates?.[0];
+      text = (candidate?.content?.parts ?? [])
+        .map((part) => part.text ?? "")
+        .join("")
+        .trim();
+
+      if (text) break;
+      if (attempt < MAX_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, 600));
+        continue;
       }
-      console.error(`[ai] Gemini error (${geminiResponse.status}):`, rawText.slice(0, 200));
-      throw new ApiError(502, "The AI assistant is temporarily unavailable. Please try again shortly.");
-    }
-
-    if (payload.promptFeedback?.blockReason) {
-      throw new ApiError(
-        422,
-        "That request couldn't be answered. Try rephrasing your grocery question.",
-      );
-    }
-
-    const candidate = payload.candidates?.[0];
-    const text = (candidate?.content?.parts ?? [])
-      .map((part) => part.text ?? "")
-      .join("")
-      .trim();
-
-    if (!text) {
       throw new ApiError(502, "The AI assistant sent an empty reply. Please try asking again.");
     }
 

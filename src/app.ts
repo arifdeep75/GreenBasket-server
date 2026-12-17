@@ -20,6 +20,7 @@ import { paymentsRouter, stripeWebhookHandler } from "./routes/payments.routes.j
 import { productRouter } from "./routes/product.routes.js";
 import { uploadRouter } from "./routes/upload.routes.js";
 import { bonusRouter } from "./routes/bonus.routes.js";
+import { cartRouter } from "./routes/cart.routes.js";
 
 export function createApp() {
   const app = express();
@@ -78,6 +79,7 @@ export function createApp() {
   app.use("/api/uploads", uploadRouter);
   app.use("/api/products", productRouter);
   app.use("/api/bonus", bonusRouter);
+  app.use("/api/cart", cartRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

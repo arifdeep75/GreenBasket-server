@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { Cart } from "../models/cart.js";
 import { Order } from "../models/order.js";
 import { PaymentTransaction } from "../models/payment-transaction.js";
 import { Product } from "../models/product.js";
@@ -54,6 +55,11 @@ export async function finalizeCheckout(
                 paidAt: finalPayment.paidAt,
               },
             },
+            { session },
+          );
+          await Cart.updateOne(
+            { customerId: current.customerId },
+            { $set: { items: [] } },
             { session },
           );
         } else {

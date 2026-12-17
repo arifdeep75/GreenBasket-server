@@ -1,6 +1,6 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
 import { fromNodeHeaders } from "better-auth/node";
-import { auth, type UserRole } from "../config/auth.js";
+import { auth, USER_ROLES, type UserRole } from "../config/auth.js";
 import { ApiError } from "../utils/api-error.js";
 
 export type AuthenticatedRequest = Request & {
@@ -33,13 +33,23 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       throw new ApiError(403, "This account has been deactivated.");
     }
 
+    const rawRole = session.user.role;
+    const role: UserRole =
+      rawRole === undefined || rawRole === null
+        ? "user"
+        : USER_ROLES.includes(rawRole as UserRole)
+          ? (rawRole as UserRole)
+          : (() => {
+              throw new ApiError(403, "This account role cannot be verified.");
+            })();
+
     const typedReq = req as AuthenticatedRequest;
     typedReq.authUser = {
       id: session.user.id,
       name: session.user.name,
       email: session.user.email,
       image: session.user.image ?? null,
-      role: (session.user.role ?? "user") as UserRole,
+      role,
       isActive: session.user.isActive !== false,
     };
     typedReq.authSessionId = session.session.id;

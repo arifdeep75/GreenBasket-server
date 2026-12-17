@@ -106,6 +106,7 @@ customerRouter.get("/orders", requireAuth, requireRole("user"), async (req, res,
           transactionId: order.transactionId ?? null,
           paidAt: order.paidAt ?? null,
           items: order.items.map((item) => ({
+            productId: String(item.productId),
             name: item.name,
             quantity: item.quantity,
             unitPrice: item.unitPrice,

@@ -3,6 +3,7 @@ import { Router } from "express";
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
+import { Cart } from "../models/cart.js";
 import { Order } from "../models/order.js";
 import { PaymentTransaction } from "../models/payment-transaction.js";
 import { calculateDiscountedPrice, Product } from "../models/product.js";
@@ -44,6 +45,7 @@ type CheckoutGroup = {
   store: { _id: Types.ObjectId; name: string };
   subtotal: number;
   deliveryFee: number;
+  discountAmount: number;
   items: {
     productId: Types.ObjectId;
     name: string;
@@ -135,6 +137,7 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
         store,
         subtotal: 0,
         deliveryFee: 0,
+        discountAmount: 0,
         items: [],
       };
       group.subtotal = roundMoney(group.subtotal + lineTotal);
@@ -163,13 +166,19 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
       couponCode = coupon.code;
     }
     let allocatedDeliveryFee = 0;
+    let allocatedDiscount = 0;
     const checkoutGroups = [...groups.values()];
     checkoutGroups.forEach((group, index) => {
-      group.deliveryFee =
-        index === checkoutGroups.length - 1
-          ? roundMoney(deliveryFee - allocatedDeliveryFee)
-          : roundMoney((deliveryFee * group.subtotal) / subtotal);
+      const isLast = index === checkoutGroups.length - 1;
+      group.deliveryFee = isLast
+        ? roundMoney(deliveryFee - allocatedDeliveryFee)
+        : roundMoney((deliveryFee * group.subtotal) / subtotal);
       allocatedDeliveryFee = roundMoney(allocatedDeliveryFee + group.deliveryFee);
+
+      group.discountAmount = isLast
+        ? roundMoney(couponDiscount - allocatedDiscount)
+        : roundMoney((couponDiscount * group.subtotal) / subtotal);
+      allocatedDiscount = roundMoney(allocatedDiscount + group.discountAmount);
     });
     const totalAmount = roundMoney(subtotal + deliveryFee - couponDiscount);
     const session = await mongoose.startSession();
@@ -211,7 +220,8 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
           items: group.items,
           subtotal: group.subtotal,
           deliveryFee: group.deliveryFee,
-          totalAmount: roundMoney(group.subtotal + group.deliveryFee),
+          discountAmount: group.discountAmount,
+          totalAmount: roundMoney(Math.max(0, group.subtotal + group.deliveryFee - group.discountAmount)),
           paymentMethod: input.paymentMethod,
           status: "pending" as const,
           paymentStatus: "unpaid" as const,
@@ -244,6 +254,14 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
           ],
           { session },
         );
+
+        if (input.paymentMethod === "cash_on_delivery") {
+          await Cart.updateOne(
+            { customerId: customer.id },
+            { $set: { items: [] } },
+            { session },
+          );
+        }
       });
     } finally {
       await session.endSession();

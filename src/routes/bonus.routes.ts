@@ -4,35 +4,42 @@ import { z } from "zod";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
 import { Coupon, Review, Wishlist } from "../models/bonus.js";
 import { Order } from "../models/order.js";
-import { Product } from "../models/product.js";
-import { calculateDiscountedPrice } from "../models/product.js";
+import { Product, serializeProduct } from "../models/product.js";
+import { getActiveStoreProductScope } from "../utils/active-store-product-scope.js";
 import { ApiError } from "../utils/api-error.js";
 
 export const bonusRouter = Router();
+
+function getParamId(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
+}
 
 bonusRouter.get("/wishlist", requireAuth, requireRole("user"), async (req, res, next) => {
   try {
     const customerId = (req as AuthenticatedRequest).authUser!.id;
     const entries = await Wishlist.find({ customerId }).sort({ createdAt: -1 }).lean();
     const ids = entries.map((entry) => entry.productId);
-    const products = await Product.find({ _id: { $in: ids }, isActive: true }).lean();
-    res.json({ success: true, data: { products: products.map((product) => ({
-      ...product,
-      id: String(product._id),
-      discountedPrice: calculateDiscountedPrice(product.regularPrice, product.discountPercent),
-      hasDiscount: product.discountPercent > 0,
-      inStock: product.stock > 0,
-    })) } });
+    const products = ids.length
+      ? await Product.find({
+          _id: { $in: ids },
+          isActive: true,
+          ...(await getActiveStoreProductScope()),
+        }).lean()
+      : [];
+    const byId = new Map(products.map((product) => [String(product._id), serializeProduct(product)]));
+    const ordered = ids.map((id) => byId.get(String(id))).filter((item) => item !== undefined);
+    res.json({ success: true, data: { products: ordered } });
   } catch (error) { next(error); }
 });
 
 bonusRouter.put("/wishlist/:productId", requireAuth, requireRole("user"), async (req, res, next) => {
   try {
     const customerId = (req as AuthenticatedRequest).authUser!.id;
-    const productId = Array.isArray(req.params.productId) ? req.params.productId[0] : req.params.productId;
-    if (!productId) throw new ApiError(400, "Invalid product.");
+    const productId = getParamId(req.params.productId);
     if (!Types.ObjectId.isValid(productId)) throw new ApiError(400, "Invalid product.");
-    if (!(await Product.exists({ _id: productId, isActive: true }))) throw new ApiError(404, "Product not found.");
+    if (!(await Product.exists({ _id: productId, isActive: true, ...(await getActiveStoreProductScope()) }))) {
+      throw new ApiError(404, "Product not found.");
+    }
     await Wishlist.updateOne({ customerId, productId }, { $setOnInsert: { customerId, productId } }, { upsert: true });
     res.json({ success: true, data: { saved: true } });
   } catch (error) { next(error); }
@@ -40,7 +47,9 @@ bonusRouter.put("/wishlist/:productId", requireAuth, requireRole("user"), async 
 
 bonusRouter.delete("/wishlist/:productId", requireAuth, requireRole("user"), async (req, res, next) => {
   try {
-    await Wishlist.deleteOne({ customerId: (req as AuthenticatedRequest).authUser!.id, productId: req.params.productId });
+    const productId = getParamId(req.params.productId);
+    if (!Types.ObjectId.isValid(productId)) throw new ApiError(400, "Invalid product.");
+    await Wishlist.deleteOne({ customerId: (req as AuthenticatedRequest).authUser!.id, productId });
     res.json({ success: true, data: { saved: false } });
   } catch (error) { next(error); }
 });
@@ -87,10 +96,17 @@ bonusRouter.post("/coupons/validate", requireAuth, requireRole("user"), async (r
   } catch (error) { next(error); }
 });
 
-const reviewSchema = z.object({ productId: z.string(), orderId: z.string(), rating: z.number().int().min(1).max(5), comment: z.string().trim().min(3).max(1000) });
+const reviewSchema = z.object({
+  productId: z.string().refine((value) => Types.ObjectId.isValid(value), "Invalid product."),
+  orderId: z.string().refine((value) => Types.ObjectId.isValid(value), "Invalid order."),
+  rating: z.number().int().min(1).max(5),
+  comment: z.string().trim().min(3).max(1000),
+});
 bonusRouter.get("/reviews/:productId", async (req, res, next) => {
   try {
-    const reviews = await Review.find({ productId: req.params.productId }).sort({ createdAt: -1 }).lean();
+    const productId = getParamId(req.params.productId);
+    if (!Types.ObjectId.isValid(productId)) throw new ApiError(400, "Invalid product.");
+    const reviews = await Review.find({ productId }).sort({ createdAt: -1 }).lean();
     const average = reviews.length ? reviews.reduce((sum, review) => sum + review.rating, 0) / reviews.length : 0;
     res.json({ success: true, data: { average: roundMoney(average), count: reviews.length, reviews } });
   } catch (error) { next(error); }

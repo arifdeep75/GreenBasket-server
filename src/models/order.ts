@@ -36,6 +36,7 @@ const orderSchema = new Schema(
     items: { type: [orderItemSchema], required: true },
     subtotal: { type: Number, required: true, min: 0 },
     deliveryFee: { type: Number, required: true, min: 0, default: 0 },
+    discountAmount: { type: Number, required: true, min: 0, default: 0 },
     totalAmount: { type: Number, required: true, min: 0 },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, required: true },
     status: { type: String, enum: ORDER_STATUSES, default: "pending", index: true },
@@ -67,6 +68,7 @@ export type OrderLean = {
   }[];
   subtotal: number;
   deliveryFee: number;
+  discountAmount?: number;
   totalAmount: number;
   paymentMethod: (typeof PAYMENT_METHODS)[number];
   status: (typeof ORDER_STATUSES)[number];

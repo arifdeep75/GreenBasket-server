@@ -19,6 +19,8 @@ export type StoreLean = {
   address: string;
   managerId: string | null;
   isActive: boolean;
+  createdAt?: Date;
+  updatedAt?: Date;
 };
 
 export const Store: Model<StoreLean> =

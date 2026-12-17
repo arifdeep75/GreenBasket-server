@@ -1,11 +1,12 @@
 import { Router } from "express";
 import { Types, type QueryFilter, type SortOrder } from "mongoose";
 import {
-  PRODUCT_CATEGORIES,
   Product,
   serializeProduct,
   type ProductLean,
 } from "../models/product.js";
+import { Category, ensureDefaultCategories } from "../models/category.js";
+import { getActiveStoreProductScope } from "../utils/active-store-product-scope.js";
 import { ApiError } from "../utils/api-error.js";
 
 export const productRouter = Router();
@@ -25,17 +26,22 @@ function parsePositiveInt(value: unknown, fallback: number): number {
 
 productRouter.get("/categories", async (_req, res, next) => {
   try {
-    const categories = await Product.aggregate<{ _id: string; count: number }>([
-      { $match: { isActive: true } },
-      { $group: { _id: "$category", count: { $sum: 1 } } },
-      { $sort: { _id: 1 } },
+    await ensureDefaultCategories();
+    const [categories, counts] = await Promise.all([
+      Category.find({ isActive: true }).sort({ name: 1 }).lean(),
+      Product.aggregate<{ _id: string; count: number }>([
+        { $match: { isActive: true, ...(await getActiveStoreProductScope()) } },
+        { $group: { _id: "$category", count: { $sum: 1 } } },
+        { $sort: { _id: 1 } },
+      ]),
     ]);
 
     res.json({
       success: true,
-      data: PRODUCT_CATEGORIES.map((name) => ({
-        name,
-        count: categories.find((category) => category._id === name)?.count ?? 0,
+      data: categories.map((category) => ({
+        id: String(category._id),
+        name: category.name,
+        count: counts.find((item) => item._id === category.name)?.count ?? 0,
       })),
     });
   } catch (error) {
@@ -48,7 +54,10 @@ productRouter.get("/", async (req, res, next) => {
     const page = parsePositiveInt(req.query.page, 1);
     const limit = Math.min(parsePositiveInt(req.query.limit, DEFAULT_LIMIT), MAX_LIMIT);
 
-    const filter: QueryFilter<ProductLean> = { isActive: true };
+    const filter: QueryFilter<ProductLean> = {
+      isActive: true,
+      $and: [await getActiveStoreProductScope()],
+    };
 
     const category = typeof req.query.category === "string" ? req.query.category.trim() : "";
     if (category && category.toLowerCase() !== "all") {
@@ -66,11 +75,16 @@ productRouter.get("/", async (req, res, next) => {
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
     if (search) {
       const pattern = new RegExp(escapeRegex(search), "i");
-      filter.$or = [
-        { name: pattern },
-        { category: pattern },
-        { storeName: pattern },
-        { description: pattern },
+      filter.$and = [
+        ...(filter.$and ?? []),
+        {
+          $or: [
+            { name: pattern },
+            { category: pattern },
+            { storeName: pattern },
+            { description: pattern },
+          ],
+        },
       ];
     }
 
@@ -121,7 +135,11 @@ productRouter.get("/:id", async (req, res, next) => {
       throw new ApiError(404, "Product not found.");
     }
 
-    const product = await Product.findOne({ _id: id, isActive: true }).lean();
+    const product = await Product.findOne({
+      _id: id,
+      isActive: true,
+      ...(await getActiveStoreProductScope()),
+    }).lean();
 
     if (!product) {
       throw new ApiError(404, "Product not found.");

@@ -2,6 +2,7 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { env } from "../config/env.js";
 import { Product, serializeProduct, type SerializedProduct } from "../models/product.js";
+import { getActiveStoreProductScope } from "../utils/active-store-product-scope.js";
 import { ApiError } from "../utils/api-error.js";
 
 export const aiRouter = Router();
@@ -134,7 +135,10 @@ aiRouter.post("/chat", async (req, res, next) => {
       );
     }
 
-    const productDocs = await Product.find({ isActive: true })
+    const productDocs = await Product.find({
+      isActive: true,
+      ...(await getActiveStoreProductScope()),
+    })
       .sort({ isFeatured: -1, name: 1 })
       .limit(80)
       .lean();

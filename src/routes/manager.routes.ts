@@ -4,7 +4,8 @@ import multer from "multer";
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
 import { ORDER_STATUSES, Order } from "../models/order.js";
-import { PRODUCT_CATEGORIES, Product, serializeProduct } from "../models/product.js";
+import { Category, categoryKey, ensureDefaultCategories } from "../models/category.js";
+import { Product, serializeProduct } from "../models/product.js";
 import { Store } from "../models/store.js";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
 import { ApiError } from "../utils/api-error.js";
@@ -46,7 +47,7 @@ const managerOrderStatusSchema = z.object({
 const productInputSchema = z.object({
   name: z.string().trim().min(2).max(100),
   description: z.string().trim().min(10).max(2_000),
-  category: z.enum(PRODUCT_CATEGORIES),
+  category: z.string().trim().min(2).max(80),
   unit: z.string().trim().min(1).max(40),
   regularPrice: z.coerce.number().finite().positive().max(1_000_000),
   discountPercent: z.coerce.number().int().min(0).max(90).default(0),
@@ -123,6 +124,20 @@ async function getAssignedStore(req: Request) {
     throw new ApiError(409, "This manager account does not have an active assigned store.");
   }
   return store;
+}
+
+async function assertActiveCategory(categoryName: string): Promise<string> {
+  await ensureDefaultCategories();
+  const category = await Category.findOne({
+    key: categoryKey(categoryName),
+    isActive: true,
+  })
+    .select("name")
+    .lean();
+  if (!category) {
+    throw new ApiError(400, "Choose an active product category.");
+  }
+  return category.name;
 }
 
 managerRouter.get("/overview", requireAuth, requireRole("manager"), async (req, res, next) => {
@@ -387,6 +402,7 @@ managerRouter.post(
       if (!parsed.success) {
         throw new ApiError(400, "Check the product details and try again.", parsed.error.flatten());
       }
+      const category = await assertActiveCategory(parsed.data.category);
 
       const file = req.file;
       if (!file) {
@@ -400,6 +416,7 @@ managerRouter.post(
       const image = await saveProductImage(file.buffer, contentType, String(store._id));
       const product = await Product.create({
         ...parsed.data,
+        category,
         slug: createProductSlug(parsed.data.name),
         storeId: store._id,
         storeName: store.name,
@@ -433,6 +450,7 @@ managerRouter.patch(
       if (!parsed.success) {
         throw new ApiError(400, "Check the product details and try again.", parsed.error.flatten());
       }
+      const category = await assertActiveCategory(parsed.data.category);
 
       const current = await Product.findOne({
         _id: id,
@@ -457,6 +475,7 @@ managerRouter.patch(
         {
           $set: {
             ...parsed.data,
+            category,
             slug: createProductSlug(parsed.data.name),
             storeName: store.name,
             storeAddress: store.address,

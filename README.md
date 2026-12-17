@@ -20,6 +20,11 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | GET | `/api/admin/managers` | Admin-only list of store manager accounts and assigned stores |
 | PATCH | `/api/admin/managers/:managerId/status` | Admin-only manager activation control; inactive managers are blocked from protected manager APIs |
 | POST | `/api/admin/managers` | Admin-only manager and store creation; returns a generated temporary password once |
+| GET | `/api/admin/stores` | Admin-only stores, assigned managers, and product/order counts |
+| PATCH | `/api/admin/stores/:storeId` | Admin-only store name, address, and availability updates; linked product details stay synchronized |
+| GET | `/api/admin/categories` | Admin-only live product categories and active catalogue counts |
+| POST | `/api/admin/categories` | Add an active product category |
+| PATCH | `/api/admin/categories/:categoryId` | Rename, activate, or deactivate a category while preserving product references |
 | GET | `/api/manager/overview` | Manager-only inventory and order totals for the assigned store |
 | GET | `/api/manager/orders` | Manager-only paginated order list and status actions for the assigned store |
 | PATCH | `/api/manager/orders/:id/status` | Advance or cancel an assigned-store order; cancellation restores reserved stock |
@@ -47,6 +52,7 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 Public `POST /api/auth/sign-up/email` creates customer accounts by default. Applicants may choose the `manager` role and must provide an unassigned store name and address; the backend creates the assigned store with the account. Administrators can also provision manager credentials from the admin dashboard, which returns a generated temporary password once. Deactivating a manager blocks their protected manager APIs.
 `npm run seed:products` also creates store records and links seeded products to them. Checkout verifies current product prices and stock, reserves inventory transactionally, and creates one order per store for multi-store baskets. Paid revenue is aggregated from successful payment transaction records.
 Product image uploads accept JPEG, PNG, or WebP files up to 5 MB and are stored in MongoDB GridFS.
+Public catalogue and grocery-assistant product results include only active products from active stores. Managers may create or update products only with an active category.
 
 ## Tech Stack & Packages
 

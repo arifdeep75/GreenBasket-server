@@ -1,15 +1,18 @@
 import { randomBytes } from "node:crypto";
 import { Router } from "express";
 import { ObjectId } from "mongodb";
+import mongoose from "mongoose";
 import { z } from "zod";
 import { auth } from "../config/auth.js";
 import { mongoDb } from "../config/mongo.js";
 import { Order } from "../models/order.js";
 import { PaymentTransaction } from "../models/payment-transaction.js";
 import { Product } from "../models/product.js";
+import { Category, categoryKey, ensureDefaultCategories } from "../models/category.js";
 import { Store } from "../models/store.js";
 import { requireAuth, requireRole } from "../middleware/auth.js";
 import { ApiError } from "../utils/api-error.js";
+import { getActiveStoreProductScope } from "../utils/active-store-product-scope.js";
 
 export const adminRouter = Router();
 
@@ -21,6 +24,20 @@ const createManagerSchema = z.object({
 });
 
 const managerStatusSchema = z.object({
+  isActive: z.boolean(),
+});
+
+const storeUpdateSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  address: z.string().trim().max(200),
+  isActive: z.boolean(),
+});
+
+const categoryNameSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+});
+
+const categoryUpdateSchema = categoryNameSchema.extend({
   isActive: z.boolean(),
 });
 
@@ -271,6 +288,296 @@ adminRouter.patch(
         success: true,
         data: { id: managerId, isActive: parsed.data.isActive },
       });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.get("/stores", requireAuth, requireRole("admin"), async (_req, res, next) => {
+  try {
+    const [stores, managers] = await Promise.all([
+      Store.find().sort({ name: 1 }).lean(),
+      mongoDb
+        .collection("user")
+        .find(
+          { role: "manager" },
+          { projection: { name: 1, email: 1 } },
+        )
+        .toArray(),
+    ]);
+    const managersById = new Map(managers.map((manager) => [String(manager._id), manager]));
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: await Promise.all(
+        stores.map(async (store) => {
+          const [productCount, orderCount] = await Promise.all([
+            Product.countDocuments({
+              $or: [
+                { storeId: store._id },
+                { storeId: { $exists: false }, storeName: store.name },
+              ],
+            }),
+            Order.countDocuments({ storeId: store._id }),
+          ]);
+          const manager = store.managerId ? managersById.get(store.managerId) : undefined;
+
+          return {
+            id: String(store._id),
+            name: store.name,
+            address: store.address,
+            isActive: store.isActive,
+            manager: manager
+              ? {
+                  id: String(manager._id),
+                  name: typeof manager.name === "string" ? manager.name : "Unnamed manager",
+                  email: typeof manager.email === "string" ? manager.email : "",
+                }
+              : null,
+            productCount,
+            orderCount,
+            createdAt: store.createdAt ?? null,
+          };
+        }),
+      ),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.patch(
+  "/stores/:storeId",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res, next) => {
+    try {
+      const storeId = String(req.params.storeId ?? "");
+      if (!ObjectId.isValid(storeId)) {
+        throw new ApiError(404, "Store not found.");
+      }
+
+      const parsed = storeUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ApiError(400, "Enter a valid store name, address, and status.", parsed.error.flatten());
+      }
+
+      const current = await Store.findById(storeId).lean();
+      if (!current) {
+        throw new ApiError(404, "Store not found.");
+      }
+
+      const duplicate = await Store.findOne({
+        _id: { $ne: current._id },
+        name: parsed.data.name,
+      })
+        .select("_id")
+        .lean();
+      if (duplicate) {
+        throw new ApiError(409, "A store with this name already exists.");
+      }
+
+      if (current.isActive && !parsed.data.isActive) {
+        const unfinishedOrder = await Order.exists({
+          storeId: current._id,
+          status: { $nin: ["delivered", "cancelled"] },
+        });
+        if (unfinishedOrder) {
+          throw new ApiError(409, "Complete or cancel this store's open orders before deactivating it.");
+        }
+      }
+
+      const session = await mongoose.startSession();
+      let updated: { id: string; name: string; address: string; isActive: boolean } | null = null;
+      try {
+        updated = await session.withTransaction(async () => {
+          const store = await Store.findOneAndUpdate(
+            { _id: current._id },
+            { $set: parsed.data },
+            { new: true, runValidators: true, session },
+          );
+          if (!store) {
+            throw new ApiError(404, "Store not found.");
+          }
+
+          if (current.name !== store.name || current.address !== store.address) {
+            await Product.updateMany(
+              {
+                $or: [
+                  { storeId: current._id },
+                  { storeId: { $exists: false }, storeName: current.name },
+                ],
+              },
+              { $set: { storeName: store.name, storeAddress: store.address } },
+              { session },
+            );
+          }
+
+          return {
+            id: String(store._id),
+            name: store.name,
+            address: store.address,
+            isActive: store.isActive,
+          };
+        });
+      } finally {
+        await session.endSession();
+      }
+
+      if (!updated) {
+        throw new ApiError(409, "The store could not be updated. Refresh and try again.");
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, data: updated });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.get("/categories", requireAuth, requireRole("admin"), async (_req, res, next) => {
+  try {
+    await ensureDefaultCategories();
+    const [categories, counts] = await Promise.all([
+      Category.find().sort({ isActive: -1, name: 1 }).lean(),
+      Product.aggregate<{ _id: string; count: number }>([
+        { $match: { isActive: true, ...(await getActiveStoreProductScope()) } },
+        { $group: { _id: "$category", count: { $sum: 1 } } },
+      ]),
+    ]);
+    const countsByName = new Map(counts.map((row) => [row._id, row.count]));
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: categories.map((category) => ({
+        id: String(category._id),
+        name: category.name,
+        isActive: category.isActive,
+        productCount: countsByName.get(category.name) ?? 0,
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.post("/categories", requireAuth, requireRole("admin"), async (req, res, next) => {
+  try {
+    await ensureDefaultCategories();
+    const parsed = categoryNameSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, "Enter a category name between 2 and 80 characters.");
+    }
+
+    const key = categoryKey(parsed.data.name);
+    const existing = await Category.findOne({ key }).select("_id").lean();
+    if (existing) {
+      throw new ApiError(409, "A category with this name already exists.");
+    }
+
+    const category = await Category.create({
+      name: parsed.data.name,
+      key,
+      isActive: true,
+    });
+    res.status(201).json({
+      success: true,
+      data: {
+        id: String(category._id),
+        name: category.name,
+        isActive: category.isActive,
+        productCount: 0,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.patch(
+  "/categories/:categoryId",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res, next) => {
+    try {
+      await ensureDefaultCategories();
+      const categoryId = String(req.params.categoryId ?? "");
+      if (!ObjectId.isValid(categoryId)) {
+        throw new ApiError(404, "Category not found.");
+      }
+
+      const parsed = categoryUpdateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ApiError(400, "Enter a valid category name and status.");
+      }
+
+      const current = await Category.findById(categoryId).lean();
+      if (!current) {
+        throw new ApiError(404, "Category not found.");
+      }
+
+      const key = categoryKey(parsed.data.name);
+      const duplicate = await Category.findOne({
+        _id: { $ne: current._id },
+        key,
+      })
+        .select("_id")
+        .lean();
+      if (duplicate) {
+        throw new ApiError(409, "A category with this name already exists.");
+      }
+
+      if (current.isActive && !parsed.data.isActive) {
+        const activeProduct = await Product.exists({
+          category: current.name,
+          isActive: true,
+        });
+        if (activeProduct) {
+          throw new ApiError(409, "Move this category's active products before deactivating it.");
+        }
+      }
+
+      const session = await mongoose.startSession();
+      let updated: { id: string; name: string; isActive: boolean } | null = null;
+      try {
+        updated = await session.withTransaction(async () => {
+          const category = await Category.findOneAndUpdate(
+            { _id: current._id },
+            { $set: { name: parsed.data.name, key, isActive: parsed.data.isActive } },
+            { new: true, runValidators: true, session },
+          );
+          if (!category) {
+            throw new ApiError(404, "Category not found.");
+          }
+
+          if (current.name !== category.name) {
+            await Product.updateMany(
+              { category: current.name },
+              { $set: { category: category.name } },
+              { session },
+            );
+          }
+
+          return {
+            id: String(category._id),
+            name: category.name,
+            isActive: category.isActive,
+          };
+        });
+      } finally {
+        await session.endSession();
+      }
+
+      if (!updated) {
+        throw new ApiError(409, "The category could not be updated. Refresh and try again.");
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ success: true, data: updated });
     } catch (error) {
       next(error);
     }

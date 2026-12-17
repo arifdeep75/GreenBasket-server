@@ -73,7 +73,7 @@ npm run dev
 | `STRIPE_SECRET_KEY` | Stripe secret API key; keep it only in the ignored `.env` |
 | `STRIPE_WEBHOOK_SECRET` | Stripe webhook signing secret; keep it only in the ignored `.env` |
 | `GEMINI_API_KEY` | Google Gemini API key from Google AI Studio for the grocery assistant (server-side only) |
-| `GEMINI_MODEL` | Gemini model name (default `gemini-2.5-flash`) |
+| `GEMINI_MODEL` | Gemini model name (default `gemini-flash-lite-latest`, Google's auto-updating Flash-Lite alias; can be set to e.g. `gemini-3.5-flash`) |
 | `GEMINI_API_BASE_URL` | Gemini API base URL (default `https://generativelanguage.googleapis.com`) |
 
 The grocery assistant stays disabled, and `/api/ai/status` reports

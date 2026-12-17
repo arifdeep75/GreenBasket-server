@@ -10,6 +10,7 @@ import { Store } from "../models/store.js";
 import { createStripeCheckoutSession, isStripeConfigured } from "../services/stripe.js";
 import { ApiError } from "../utils/api-error.js";
 import { finalizeCheckout } from "../services/checkout-workflow.js";
+import { Coupon } from "../models/bonus.js";
 
 export const ordersRouter = Router();
 
@@ -20,6 +21,7 @@ const CHECKOUT_PAYMENT_METHODS = ["stripe", "cash_on_delivery"] as const;
 const checkoutSchema = z.object({
   checkoutId: z.string().uuid(),
   paymentMethod: z.enum(CHECKOUT_PAYMENT_METHODS),
+  couponCode: z.string().trim().max(30).optional(),
   items: z
     .array(
       z.object({
@@ -149,6 +151,17 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
     }
 
     const deliveryFee = subtotal >= FREE_DELIVERY_THRESHOLD ? 0 : DELIVERY_FEE;
+    let couponDiscount = 0;
+    let couponCode: string | undefined;
+    if (input.couponCode) {
+      const coupon = await Coupon.findOne({ code: input.couponCode.toUpperCase(), isActive: true }).lean();
+      if (!coupon) throw new ApiError(404, "Coupon not found.");
+      if (coupon.expiresAt && new Date(coupon.expiresAt) <= new Date()) throw new ApiError(400, "Coupon has expired.");
+      if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) throw new ApiError(400, "Coupon usage limit reached.");
+      if (subtotal < coupon.minSubtotal) throw new ApiError(400, `Minimum subtotal is ৳${coupon.minSubtotal}.`);
+      couponDiscount = roundMoney(Math.min(coupon.type === "percentage" ? subtotal * coupon.value / 100 : coupon.value, subtotal));
+      couponCode = coupon.code;
+    }
     let allocatedDeliveryFee = 0;
     const checkoutGroups = [...groups.values()];
     checkoutGroups.forEach((group, index) => {
@@ -158,7 +171,7 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
           : roundMoney((deliveryFee * group.subtotal) / subtotal);
       allocatedDeliveryFee = roundMoney(allocatedDeliveryFee + group.deliveryFee);
     });
-    const totalAmount = roundMoney(subtotal + deliveryFee);
+    const totalAmount = roundMoney(subtotal + deliveryFee - couponDiscount);
     const session = await mongoose.startSession();
     let createdOrderNumbers: string[] = [];
 
@@ -208,6 +221,14 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
         const orders = await Order.insertMany(orderDocuments, { session });
         createdOrderNumbers = orders.map((order) => order.orderNumber);
 
+        if (couponCode) {
+          const couponUpdated = await Coupon.updateOne(
+            { code: couponCode, isActive: true, $expr: { $or: [{ $eq: ["$usageLimit", null] }, { $lt: ["$usedCount", "$usageLimit"] }] } },
+            { $inc: { usedCount: 1 } },
+            { session },
+          );
+          if (couponUpdated.modifiedCount !== 1) throw new ApiError(409, "Coupon could not be applied. Try again.");
+        }
         await PaymentTransaction.create(
           [
             {
@@ -237,6 +258,8 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
           paymentMethod: input.paymentMethod,
           paymentStatus: "unpaid",
           totalAmount,
+          couponCode,
+          couponDiscount,
         },
       });
       return;

@@ -15,6 +15,16 @@ export const PASSWORD_RULE_MESSAGE =
 
 const googleConfigured = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
+// Keep production origins strict, but let a local Next.js dev server sign in
+// even when the configured public URLs point at the deployed frontend.
+const trustedOrigins = Array.from(
+  new Set([
+    env.CLIENT_URL,
+    env.BETTER_AUTH_URL,
+    ...(env.NODE_ENV === "production" ? [] : ["http://localhost:3000"]),
+  ]),
+);
+
 function assertStrongPassword(password: unknown): void {
   if (typeof password !== "string" || !PASSWORD_PATTERN.test(password)) {
     throw new APIError("BAD_REQUEST", {
@@ -28,7 +38,7 @@ export const auth = betterAuth({
   appName: "GreenBasket",
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
-  trustedOrigins: [env.CLIENT_URL, env.BETTER_AUTH_URL],
+  trustedOrigins,
 
   database: mongodbAdapter(mongoDb, {
     client: mongoClient,
@@ -78,6 +88,16 @@ export const auth = betterAuth({
         required: false,
         defaultValue: true,
         input: false,
+      },
+      phone: {
+        type: "string",
+        required: false,
+        input: true,
+      },
+      address: {
+        type: "string",
+        required: false,
+        input: true,
       },
     },
   },

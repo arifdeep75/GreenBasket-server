@@ -38,6 +38,8 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | POST | `/api/orders/checkout` | Customer checkout; verifies prices and stock, creates store-specific orders, and starts payment |
 | GET | `/api/payments/options` | Public availability of Stripe and cash on delivery |
 | GET | `/api/payments/checkout/:checkoutId` | Customer-only payment and order status |
+| POST | `/api/payments/stripe/confirm` | Customer-only callback verification used by `/success` and `/fail`; verifies the Stripe Checkout Session and finalizes a paid or expired payment idempotently |
+| POST | `/api/payments/stripe/cancel` | Customer-only callback used by `/cancel`; expires an open Stripe session, marks payment/orders cancelled, and restores reserved stock (finalizes as paid if Stripe already charged) |
 | POST | `/api/payments/stripe/webhook` | Stripe-signed payment and checkout-expiration events |
 | GET | `/api/uploads/:id` | Read a public product image stored in MongoDB GridFS |
 | GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |

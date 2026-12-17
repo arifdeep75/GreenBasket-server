@@ -106,6 +106,157 @@ export async function stripeWebhookHandler(
   }
 }
 
+const stripeCallbackSchema = z.object({
+  checkoutId: z.string().uuid("Enter a valid checkout reference."),
+});
+
+async function loadStripeCallbackContext(req: Request, checkoutId: string) {
+  const customerId = (req as AuthenticatedRequest).authUser?.id;
+  if (!customerId) throw new ApiError(401, "You need to sign in to continue.");
+
+  const payment = await PaymentTransaction.findOne({ checkoutId, customerId });
+  if (!payment) throw new ApiError(404, "Checkout not found.");
+  if (payment.paymentMethod !== "stripe" || !payment.stripeSessionId) {
+    throw new ApiError(409, "This checkout isn't waiting for a Stripe payment.");
+  }
+  return payment;
+}
+
+async function retrieveStripeSessionForPayment(
+  payment: { checkoutId: string; stripeSessionId?: string | null },
+): Promise<Stripe.Checkout.Session> {
+  if (!env.STRIPE_SECRET_KEY) {
+    throw new ApiError(503, "Stripe payments are not configured.");
+  }
+  if (!payment.stripeSessionId) {
+    throw new ApiError(409, "This checkout doesn't have a Stripe session yet.");
+  }
+
+  let session: Stripe.Checkout.Session;
+  try {
+    session = await getStripeClient().checkout.sessions.retrieve(payment.stripeSessionId);
+  } catch (error) {
+    console.error("[payments] Failed to retrieve Stripe checkout session:", error);
+    throw new ApiError(
+      502,
+      "We couldn't verify this payment with Stripe right now. Please try again in a moment.",
+    );
+  }
+
+  if (
+    session.metadata?.checkoutId !== payment.checkoutId ||
+    session.client_reference_id !== payment.checkoutId
+  ) {
+    throw new ApiError(400, "Stripe checkout details did not match this order.");
+  }
+  return session;
+}
+
+async function readPaymentStatus(paymentId: unknown, fallback: string) {
+  const latest = await PaymentTransaction.findById(paymentId)
+    .select("checkoutId paymentStatus transactionId paidAt")
+    .lean();
+  return {
+    checkoutId: latest?.checkoutId ?? "",
+    paymentStatus: latest?.paymentStatus ?? fallback,
+    transactionId: latest?.transactionId ?? null,
+    paidAt: latest?.paidAt ?? null,
+  };
+}
+
+/**
+ * Called by the /success (and /fail) callback page after Stripe redirects the
+ * customer back. It verifies the Checkout Session directly with Stripe and
+ * finalizes the payment idempotently, so orders are updated even if the
+ * webhook is delayed or missing.
+ */
+paymentsRouter.post("/stripe/confirm", requireAuth, requireRole("user"), async (req, res, next) => {
+  try {
+    const parsed = stripeCallbackSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues[0]?.message ?? "Enter a valid checkout reference.");
+    }
+
+    const payment = await loadStripeCallbackContext(req, parsed.data.checkoutId);
+    const session = await retrieveStripeSessionForPayment(payment);
+
+    if (session.payment_status === "paid") {
+      await finalizeStripeSession("checkout.session.completed", session);
+    } else if (session.status === "expired") {
+      await finalizeStripeSession("checkout.session.expired", session);
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: await readPaymentStatus(payment._id, payment.paymentStatus),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+/**
+ * Called by the /cancel callback page when the customer leaves Stripe Checkout
+ * without paying. An open session is expired with Stripe first, then the orders
+ * and payment are marked cancelled and reserved stock is restored. If Stripe
+ * reports the session was already paid, the payment is finalized as paid instead.
+ */
+paymentsRouter.post("/stripe/cancel", requireAuth, requireRole("user"), async (req, res, next) => {
+  try {
+    const parsed = stripeCallbackSchema.safeParse(req.body);
+    if (!parsed.success) {
+      throw new ApiError(400, parsed.error.issues[0]?.message ?? "Enter a valid checkout reference.");
+    }
+
+    const payment = await loadStripeCallbackContext(req, parsed.data.checkoutId);
+
+    if (
+      payment.paymentStatus === "paid" ||
+      payment.paymentStatus === "cancelled" ||
+      payment.paymentStatus === "failed"
+    ) {
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        success: true,
+        data: await readPaymentStatus(payment._id, payment.paymentStatus),
+      });
+      return;
+    }
+
+    let session = await retrieveStripeSessionForPayment(payment);
+
+    if (session.payment_status === "paid") {
+      await finalizeStripeSession("checkout.session.completed", session);
+    } else if (session.status === "open") {
+      try {
+        session = await getStripeClient().checkout.sessions.expire(session.id);
+      } catch (error) {
+        console.error("[payments] Failed to expire Stripe checkout session:", error);
+        throw new ApiError(
+          502,
+          "We couldn't cancel the Stripe payment session right now. Please try again in a moment.",
+        );
+      }
+      if (session.payment_status === "paid") {
+        await finalizeStripeSession("checkout.session.completed", session);
+      } else {
+        await finalizeStripeSession("checkout.session.expired", session);
+      }
+    } else if (session.status === "expired") {
+      await finalizeStripeSession("checkout.session.expired", session);
+    }
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: await readPaymentStatus(payment._id, payment.paymentStatus),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 paymentsRouter.get(
   "/checkout/:checkoutId",
   requireAuth,

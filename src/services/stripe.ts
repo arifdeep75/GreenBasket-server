@@ -24,12 +24,10 @@ export async function createStripeCheckoutSession(input: {
   storeCount: number;
 }): Promise<Stripe.Checkout.Session> {
   const stripe = getStripeClient();
-  const successUrl = new URL("/checkout/result", env.CLIENT_URL);
-  successUrl.searchParams.set("state", "success");
+  const successUrl = new URL("/success", env.CLIENT_URL);
   successUrl.searchParams.set("checkout", input.checkoutId);
 
-  const cancelUrl = new URL("/checkout/result", env.CLIENT_URL);
-  cancelUrl.searchParams.set("state", "cancelled");
+  const cancelUrl = new URL("/cancel", env.CLIENT_URL);
   cancelUrl.searchParams.set("checkout", input.checkoutId);
 
   const session = await stripe.checkout.sessions.create({

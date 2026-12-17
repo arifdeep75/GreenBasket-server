@@ -1,21 +1,24 @@
 import { randomUUID } from "node:crypto";
-import { Router, type Request, type RequestHandler } from "express";
-import multer from "multer";
+import { Router, type Request } from "express";
 import mongoose, { Types } from "mongoose";
 import { z } from "zod";
 import { ORDER_STATUSES, Order } from "../models/order.js";
+import { PaymentTransaction } from "../models/payment-transaction.js";
 import { Category, categoryKey, ensureDefaultCategories } from "../models/category.js";
 import { Product, serializeProduct } from "../models/product.js";
 import { Store } from "../models/store.js";
 import { requireAuth, requireRole, type AuthenticatedRequest } from "../middleware/auth.js";
 import { ApiError } from "../utils/api-error.js";
-import { saveProductImage } from "../services/product-images.js";
+import {
+  createImageUploadMiddleware,
+  getImageContentType,
+  saveProductImage,
+} from "../services/product-images.js";
 
 export const managerRouter = Router();
 
 const LOW_STOCK_THRESHOLD = 5;
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
-const allowedImageTypes = new Set(["image/jpeg", "image/png", "image/webp"]);
+const uploadProductImage = createImageUploadMiddleware("product image");
 type RevenueTotal = { _id: null; amount: number };
 type OrderStatus = (typeof ORDER_STATUSES)[number];
 
@@ -53,55 +56,6 @@ const productInputSchema = z.object({
   discountPercent: z.coerce.number().int().min(0).max(90).default(0),
   stock: z.coerce.number().int().min(0).max(1_000_000),
 });
-
-const imageUpload = multer({
-  storage: multer.memoryStorage(),
-  limits: { fileSize: MAX_IMAGE_SIZE },
-  fileFilter: (_req, file, callback) => {
-    if (!allowedImageTypes.has(file.mimetype)) {
-      callback(new ApiError(400, "Upload a JPEG, PNG, or WebP product image."));
-      return;
-    }
-    callback(null, true);
-  },
-});
-
-const uploadProductImage: RequestHandler = (req, res, next) => {
-  imageUpload.single("image")(req, res, (error: unknown) => {
-    if (error instanceof multer.MulterError) {
-      next(
-        new ApiError(
-          400,
-          error.code === "LIMIT_FILE_SIZE"
-            ? "Product images must be 5 MB or smaller."
-            : "The product image could not be processed.",
-        ),
-      );
-      return;
-    }
-    next(error);
-  });
-};
-
-function getImageContentType(buffer: Buffer): string | null {
-  if (
-    buffer.length >= 8 &&
-    buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
-  ) {
-    return "image/png";
-  }
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return "image/jpeg";
-  }
-  if (
-    buffer.length >= 12 &&
-    buffer.toString("ascii", 0, 4) === "RIFF" &&
-    buffer.toString("ascii", 8, 12) === "WEBP"
-  ) {
-    return "image/webp";
-  }
-  return null;
-}
 
 function createProductSlug(name: string): string {
   const base = name
@@ -328,9 +282,20 @@ managerRouter.patch(
             throw new ApiError(409, "This order cannot move to the selected status.");
           }
 
+          const markCodPaid =
+            parsed.data.status === "delivered" &&
+            current.paymentMethod === "cash_on_delivery" &&
+            current.paymentStatus === "unpaid";
+          const paidAt = markCodPaid ? new Date() : undefined;
+
           const updated = await Order.findOneAndUpdate(
             { _id: id, storeId: store._id, status: current.status },
-            { $set: { status: parsed.data.status } },
+            {
+              $set: {
+                status: parsed.data.status,
+                ...(markCodPaid ? { paymentStatus: "paid", paidAt } : {}),
+              },
+            },
             { new: true, session },
           );
           if (!updated) {
@@ -342,6 +307,52 @@ managerRouter.patch(
               await Product.updateOne(
                 { _id: item.productId, storeId: store._id },
                 { $inc: { stock: item.quantity } },
+                { session },
+              );
+            }
+
+            const checkoutOrders = await Order.find({ checkoutId: current.checkoutId })
+              .select("status")
+              .session(session)
+              .lean();
+            const allCancelled =
+              checkoutOrders.length > 0 &&
+              checkoutOrders.every((checkoutOrder) => checkoutOrder.status === "cancelled");
+
+            if (allCancelled) {
+              await PaymentTransaction.updateOne(
+                { checkoutId: current.checkoutId, paymentStatus: "unpaid" },
+                { $set: { paymentStatus: "cancelled" } },
+                { session },
+              );
+            }
+          }
+
+          if (
+            current.paymentMethod === "cash_on_delivery" &&
+            (markCodPaid || parsed.data.status === "cancelled")
+          ) {
+            const [hasActivePaid, hasActiveUnpaid] = await Promise.all([
+              Order.exists({
+                checkoutId: current.checkoutId,
+                status: { $ne: "cancelled" },
+                paymentStatus: "paid",
+              }).session(session),
+              Order.exists({
+                checkoutId: current.checkoutId,
+                status: { $ne: "cancelled" },
+                paymentStatus: { $ne: "paid" },
+              }).session(session),
+            ]);
+
+            if (hasActivePaid && !hasActiveUnpaid) {
+              await PaymentTransaction.updateOne(
+                {
+                  checkoutId: current.checkoutId,
+                  paymentMethod: "cash_on_delivery",
+                  paymentStatus: "unpaid",
+                },
+                { $set: { paymentStatus: "paid", paidAt: paidAt ?? new Date() } },
                 { session },
               );
             }
@@ -360,6 +371,8 @@ managerRouter.patch(
           data: {
             id: String(updatedOrder._id),
             status: updatedOrder.status,
+            paymentStatus: updatedOrder.paymentStatus,
+            paidAt: updatedOrder.paidAt ?? null,
           },
         });
       } finally {

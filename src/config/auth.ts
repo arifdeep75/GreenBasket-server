@@ -227,12 +227,81 @@ export const auth = betterAuth({
         assertStrongPassword(ctx.body?.newPassword);
       }
 
-      // Roles only change through trusted server-side admin flows, never the public profile endpoint.
-      if (ctx.path === "/update-user" && ctx.body && typeof ctx.body === "object" && "role" in ctx.body) {
-        throw new APIError("BAD_REQUEST", {
-          message: "Role cannot be changed from this endpoint.",
-          code: "ROLE_UPDATE_NOT_ALLOWED",
-        });
+      // Roles and account status only change through trusted server-side admin flows.
+      if (ctx.path === "/update-user" && ctx.body && typeof ctx.body === "object") {
+        const body = ctx.body as Record<string, unknown>;
+        if ("role" in body) {
+          throw new APIError("BAD_REQUEST", {
+            message: "Role cannot be changed from this endpoint.",
+            code: "ROLE_UPDATE_NOT_ALLOWED",
+          });
+        }
+        if ("isActive" in body) {
+          throw new APIError("BAD_REQUEST", {
+            message: "Account status cannot be changed from this endpoint.",
+            code: "STATUS_UPDATE_NOT_ALLOWED",
+          });
+        }
+        if (body.name !== undefined) {
+          if (typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 80) {
+            throw new APIError("BAD_REQUEST", {
+              message: "Enter your full name (2 to 80 characters).",
+              code: "INVALID_NAME",
+            });
+          }
+          body.name = body.name.trim();
+        }
+        if (body.image !== undefined && body.image !== null) {
+          if (typeof body.image !== "string") {
+            throw new APIError("BAD_REQUEST", {
+              message: "Enter a valid photo URL.",
+              code: "INVALID_IMAGE",
+            });
+          }
+          const trimmedImage = body.image.trim();
+          if (trimmedImage.length > 0) {
+            const isUploadPath = /^\/api\/uploads\/[a-f\d]{24}$/i.test(trimmedImage);
+            let isHttpUrl = false;
+            try {
+              const parsedUrl = new URL(trimmedImage);
+              isHttpUrl = parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:";
+            } catch {
+              isHttpUrl = false;
+            }
+            if (!isUploadPath && !isHttpUrl) {
+              throw new APIError("BAD_REQUEST", {
+                message: "Photo URL must start with http://, https://, or be an uploaded photo.",
+                code: "INVALID_IMAGE",
+              });
+            }
+          }
+          body.image = trimmedImage || null;
+        }
+        if (body.phone !== undefined && body.phone !== null) {
+          if (typeof body.phone !== "string") {
+            throw new APIError("BAD_REQUEST", {
+              message: "Enter a valid phone number.",
+              code: "INVALID_PHONE",
+            });
+          }
+          const trimmedPhone = body.phone.trim();
+          if (trimmedPhone.length > 0 && !/^[0-9+\-\s()]{6,20}$/.test(trimmedPhone)) {
+            throw new APIError("BAD_REQUEST", {
+              message: "Enter a valid phone number (6–20 digits).",
+              code: "INVALID_PHONE",
+            });
+          }
+          body.phone = trimmedPhone;
+        }
+        if (body.address !== undefined && body.address !== null) {
+          if (typeof body.address !== "string" || body.address.trim().length > 300) {
+            throw new APIError("BAD_REQUEST", {
+              message: "Address must be 300 characters or fewer.",
+              code: "INVALID_ADDRESS",
+            });
+          }
+          body.address = body.address.trim();
+        }
       }
     }),
   },

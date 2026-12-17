@@ -7,7 +7,7 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 ## Live API
 
 - Local: `http://localhost:5000`
-- Production: _to be added after deployment_
+- Production: `https://green-basket-server.vercel.app`
 
 ## Endpoints
 

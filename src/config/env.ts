@@ -10,9 +10,16 @@ const optionalString = z.preprocess(
 // trailing slash from a dashboard env value (e.g. "https://app.vercel.app/")
 // must be removed before the value is used.
 const originUrl = z.url().transform((value) => value.replace(/\/+$/, ""));
+const deployedNodeEnv =
+  process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview"
+    ? "production"
+    : undefined;
 
 const envSchema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z.preprocess(
+    (value) => deployedNodeEnv ?? value,
+    z.enum(["development", "test", "production"]).default("development"),
+  ),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
   CLIENT_URL: originUrl.default("http://localhost:3000"),
   MONGODB_URI: z

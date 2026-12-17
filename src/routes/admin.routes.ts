@@ -27,6 +27,13 @@ const managerStatusSchema = z.object({
   isActive: z.boolean(),
 });
 
+const customerQuerySchema = z.object({
+  search: z.string().trim().max(100).default(""),
+  status: z.enum(["all", "active", "inactive"]).default("all"),
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  limit: z.coerce.number().int().min(1).max(50).default(20),
+});
+
 const storeUpdateSchema = z.object({
   name: z.string().trim().min(2).max(100),
   address: z.string().trim().max(200),
@@ -40,6 +47,10 @@ const categoryNameSchema = z.object({
 const categoryUpdateSchema = categoryNameSchema.extend({
   isActive: z.boolean(),
 });
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 const transactionQuerySchema = z.object({
   status: z.enum(["all", "paid", "unpaid", "failed", "cancelled"]).default("all"),
@@ -287,6 +298,107 @@ adminRouter.patch(
       res.json({
         success: true,
         data: { id: managerId, isActive: parsed.data.isActive },
+      });
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+adminRouter.get("/customers", requireAuth, requireRole("admin"), async (req, res, next) => {
+  try {
+    const parsed = customerQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      throw new ApiError(400, "Choose a valid customer search, status, and page.");
+    }
+
+    const { search, status, page, limit } = parsed.data;
+    const clauses: Record<string, unknown>[] = [
+      { $or: [{ role: "user" }, { role: { $exists: false } }] },
+    ];
+    if (status === "active") clauses.push({ isActive: { $ne: false } });
+    if (status === "inactive") clauses.push({ isActive: false });
+    if (search) {
+      const pattern = new RegExp(escapeRegex(search), "i");
+      clauses.push({ $or: [{ name: pattern }, { email: pattern }] });
+    }
+    const filter = { $and: clauses };
+    const users = mongoDb.collection("user");
+    const [customers, totalCount] = await Promise.all([
+      users
+        .find(filter, {
+          projection: { name: 1, email: 1, image: 1, isActive: 1, createdAt: 1 },
+        })
+        .sort({ createdAt: -1, _id: -1 })
+        .skip((page - 1) * limit)
+        .limit(limit)
+        .toArray(),
+      users.countDocuments(filter),
+    ]);
+
+    res.setHeader("Cache-Control", "no-store");
+    res.json({
+      success: true,
+      data: {
+        customers: customers.map((customer) => ({
+          id: String(customer._id),
+          name: typeof customer.name === "string" ? customer.name : "Unnamed customer",
+          email: typeof customer.email === "string" ? customer.email : "",
+          image: typeof customer.image === "string" ? customer.image : null,
+          isActive: customer.isActive !== false,
+          createdAt: customer.createdAt ?? null,
+        })),
+        pagination: {
+          page,
+          limit,
+          totalCount,
+          totalPages: Math.ceil(totalCount / limit),
+        },
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+adminRouter.patch(
+  "/customers/:customerId/status",
+  requireAuth,
+  requireRole("admin"),
+  async (req, res, next) => {
+    try {
+      const customerId = String(req.params.customerId ?? "");
+      if (!/^[a-f\d]{24}$/i.test(customerId)) {
+        throw new ApiError(404, "Customer not found.");
+      }
+
+      const parsed = managerStatusSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw new ApiError(400, "Choose whether this customer account should be active.");
+      }
+
+      const userId = new ObjectId(customerId);
+      const result = await mongoDb.collection("user").updateOne(
+        {
+          _id: userId,
+          $or: [{ role: "user" }, { role: { $exists: false } }],
+        },
+        { $set: { isActive: parsed.data.isActive, updatedAt: new Date() } },
+      );
+      if (result.matchedCount !== 1) {
+        throw new ApiError(404, "Customer not found.");
+      }
+
+      if (!parsed.data.isActive) {
+        await mongoDb.collection("session").deleteMany({
+          $or: [{ userId: customerId }, { userId }],
+        });
+      }
+
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        success: true,
+        data: { id: customerId, isActive: parsed.data.isActive },
       });
     } catch (error) {
       next(error);

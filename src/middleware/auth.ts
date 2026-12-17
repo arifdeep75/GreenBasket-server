@@ -15,6 +15,10 @@ export type AuthenticatedRequest = Request & {
   authSessionId?: string;
 };
 
+function isExplicitlyInactive(value: boolean | null | undefined): boolean {
+  return value === false;
+}
+
 export const requireAuth: RequestHandler = async (req, _res, next) => {
   try {
     const session = await auth.api.getSession({
@@ -23,6 +27,10 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
 
     if (!session) {
       throw new ApiError(401, "You need to sign in to continue.");
+    }
+
+    if (isExplicitlyInactive(session.user.isActive)) {
+      throw new ApiError(403, "This account has been deactivated.");
     }
 
     const typedReq = req as AuthenticatedRequest;

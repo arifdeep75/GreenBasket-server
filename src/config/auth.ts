@@ -1,6 +1,7 @@
 import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
 import { APIError, createAuthMiddleware } from "better-auth/api";
+import { ObjectId } from "mongodb";
 import { Product } from "../models/product.js";
 import { Store } from "../models/store.js";
 import { env } from "./env.js";
@@ -16,6 +17,7 @@ export const PASSWORD_RULE_MESSAGE =
   "Password must be at least 6 characters and include one uppercase and one lowercase letter.";
 
 const googleConfigured = Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+const activeByDefault: boolean = true;
 
 // Keep production origins strict, but let a local Next.js dev server sign in
 // even when the configured public URLs point at the deployed frontend.
@@ -124,7 +126,7 @@ export const auth = betterAuth({
       isActive: {
         type: "boolean",
         required: false,
-        defaultValue: true,
+        defaultValue: activeByDefault,
         input: false,
       },
       phone: {
@@ -136,6 +138,30 @@ export const auth = betterAuth({
         type: "string",
         required: false,
         input: true,
+      },
+    },
+    session: {
+      create: {
+        before: async (session: { userId: string }) => {
+          if (!ObjectId.isValid(session.userId)) {
+            throw new APIError("BAD_REQUEST", {
+              message: "The account session could not be verified.",
+              code: "INVALID_SESSION_USER",
+            });
+          }
+          const user = await mongoDb
+            .collection("user")
+            .findOne(
+              { _id: new ObjectId(session.userId) },
+              { projection: { isActive: 1 } },
+            );
+          if (user?.isActive === false) {
+            throw new APIError("FORBIDDEN", {
+              message: "This account has been deactivated.",
+              code: "ACCOUNT_DEACTIVATED",
+            });
+          }
+        },
       },
     },
   },

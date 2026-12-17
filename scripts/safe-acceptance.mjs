@@ -70,6 +70,7 @@ await check("AI assistant status", "/api/ai/status", ({ response, payload }) => 
 for (const [name, path] of [
   ["Admin store management requires authentication", "/api/admin/stores"],
   ["Admin categories require authentication", "/api/admin/categories"],
+  ["Admin customer management requires authentication", "/api/admin/customers"],
   ["Manager dashboard requires authentication", "/api/manager/overview"],
   ["Customer dashboard requires authentication", "/api/customer/overview"],
 ]) {

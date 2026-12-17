@@ -54,6 +54,8 @@ Public `POST /api/auth/sign-up/email` creates customer accounts by default. Appl
 Product image uploads accept JPEG, PNG, or WebP files up to 5 MB and are stored in MongoDB GridFS.
 Public catalogue and grocery-assistant product results include only active products from active stores. Managers may create or update products only with an active category.
 
+Run the read-only API acceptance checks against a local server with `npm run test:acceptance`. To check a deployed API, set `GREENBASKET_SMOKE_BASE_URL` to its HTTPS origin first. The checks do not submit orders, payments, or other write requests.
+
 ## Tech Stack & Packages
 
 - **Runtime:** Node.js, TypeScript (ESM), Express 5

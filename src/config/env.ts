@@ -6,10 +6,15 @@ const optionalString = z.preprocess(
   z.string().trim().optional(),
 );
 
+// Origins are compared as exact strings for CORS and trusted redirects, so a
+// trailing slash from a dashboard env value (e.g. "https://app.vercel.app/")
+// must be removed before the value is used.
+const originUrl = z.url().transform((value) => value.replace(/\/+$/, ""));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   PORT: z.coerce.number().int().min(1).max(65535).default(5000),
-  CLIENT_URL: z.url().default("http://localhost:3000"),
+  CLIENT_URL: originUrl.default("http://localhost:3000"),
   MONGODB_URI: z
     .string()
     .min(1, "MONGODB_URI is required")
@@ -21,7 +26,7 @@ const envSchema = z.object({
 
   // Auth
   BETTER_AUTH_SECRET: z.string().min(32, "BETTER_AUTH_SECRET must be at least 32 characters"),
-  BETTER_AUTH_URL: z.url().default("http://localhost:3000"),
+  BETTER_AUTH_URL: originUrl.default("http://localhost:3000"),
   GOOGLE_CLIENT_ID: optionalString,
   GOOGLE_CLIENT_SECRET: optionalString,
 

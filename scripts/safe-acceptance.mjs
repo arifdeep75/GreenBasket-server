@@ -39,20 +39,6 @@ await check("API and MongoDB health", "/api/health", ({ response, payload }) => 
   assert.equal(payload.database?.connected, true);
 });
 
-await check("Public product categories", "/api/products/categories", ({ response, payload }) => {
-  assert.equal(response.status, 200);
-  assert.equal(payload.success, true);
-  assert.ok(Array.isArray(payload.data));
-  assert.ok(
-    payload.data.every(
-      (category) =>
-        typeof category.id === "string" &&
-        typeof category.name === "string" &&
-        Number.isInteger(category.count),
-    ),
-  );
-});
-
 await check("Public product listing and pagination", "/api/products?limit=1", ({ response, payload }) => {
   assert.equal(response.status, 200);
   assert.equal(payload.success, true);

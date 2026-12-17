@@ -30,6 +30,9 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | GET | `/api/customer/overview` | Customer-only order totals and recent orders |
 | GET | `/api/customer/orders` | Customer-only paginated order history with items, delivery details, payment status, and status filter |
 | PATCH | `/api/customer/orders/:id/cancel` | Customer-only cancellation for eligible unpaid orders; restores reserved stock and cancels the payment record when every linked order is cancelled |
+| GET | `/api/analytics/admin` | Admin-only MongoDB aggregation analytics: 6-month paid revenue trend, order-status split, top stores, category sales, top products, payment methods |
+| GET | `/api/analytics/manager` | Store-scoped aggregation analytics: monthly orders and paid sales, order-status split, top products, low-stock products, availability counts |
+| GET | `/api/analytics/customer` | Customer-only aggregation analytics: 6-month spending trend, order-status split, lifetime summary |
 | GET | `/api/ai/status` | Reports whether the Gemini grocery assistant has an API key configured |
 | POST | `/api/ai/chat` | Gemini grocery assistant: answers grocery questions and recommends in-stock catalogue products |
 | POST | `/api/orders/checkout` | Customer checkout; verifies prices and stock, creates store-specific orders, and starts payment |

@@ -11,6 +11,7 @@ import { errorHandler } from "./middleware/error-handler.js";
 import { notFoundHandler } from "./middleware/not-found.js";
 import { adminRouter } from "./routes/admin.routes.js";
 import { aiRouter } from "./routes/ai.routes.js";
+import { analyticsRouter } from "./routes/analytics.routes.js";
 import { customerRouter } from "./routes/customer.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { managerRouter } from "./routes/manager.routes.js";
@@ -70,6 +71,7 @@ export function createApp() {
   app.use("/api/manager", managerRouter);
   app.use("/api/customer", customerRouter);
   app.use("/api/ai", aiRouter);
+  app.use("/api/analytics", analyticsRouter);
   app.use("/api/orders", ordersRouter);
   app.use("/api/payments", paymentsRouter);
   app.use("/api/uploads", uploadRouter);

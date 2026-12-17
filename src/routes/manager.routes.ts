@@ -150,31 +150,64 @@ managerRouter.get("/overview", requireAuth, requireRole("manager"), async (req, 
     const activeProducts = { ...productScope, isActive: true };
     const orderScope = { storeId: store._id };
 
-    const [
-      totalProducts,
-      availableProducts,
-      lowStockProducts,
-      outOfStockProducts,
-      totalOrders,
-      pendingOrders,
-      completedOrders,
-      sales,
-    ] = await Promise.all([
-      Product.countDocuments(activeProducts),
-      Product.countDocuments({ ...activeProducts, stock: { $gt: 0 } }),
-      Product.countDocuments({
-        ...activeProducts,
-        stock: { $gt: 0, $lte: LOW_STOCK_THRESHOLD },
-      }),
-      Product.countDocuments({ ...activeProducts, stock: { $lte: 0 } }),
-      Order.countDocuments(orderScope),
-      Order.countDocuments({ ...orderScope, status: "pending" }),
-      Order.countDocuments({ ...orderScope, status: "delivered" }),
+    const [productStats, orderStats, sales] = await Promise.all([
+      Product.aggregate<{
+        _id: null;
+        total: number;
+        available: number;
+        lowStock: number;
+        outOfStock: number;
+      }>([
+        { $match: activeProducts },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            available: { $sum: { $cond: [{ $gt: ["$stock", 0] }, 1, 0] } },
+            lowStock: {
+              $sum: {
+                $cond: [
+                  { $and: [{ $gt: ["$stock", 0] }, { $lte: ["$stock", LOW_STOCK_THRESHOLD] }] },
+                  1,
+                  0,
+                ],
+              },
+            },
+            outOfStock: { $sum: { $cond: [{ $lte: ["$stock", 0] }, 1, 0] } },
+          },
+        },
+      ]),
+      Order.aggregate<{
+        _id: null;
+        total: number;
+        pending: number;
+        completed: number;
+      }>([
+        { $match: orderScope },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: 1 },
+            pending: { $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] } },
+            completed: { $sum: { $cond: [{ $eq: ["$status", "delivered"] }, 1, 0] } },
+          },
+        },
+      ]),
       Order.aggregate<RevenueTotal>([
         { $match: { ...orderScope, paymentStatus: "paid" } },
         { $group: { _id: null, amount: { $sum: "$totalAmount" } } },
       ]),
     ]);
+
+    const products = productStats[0];
+    const orders = orderStats[0];
+    const totalProducts = products?.total ?? 0;
+    const availableProducts = products?.available ?? 0;
+    const lowStockProducts = products?.lowStock ?? 0;
+    const outOfStockProducts = products?.outOfStock ?? 0;
+    const totalOrders = orders?.total ?? 0;
+    const pendingOrders = orders?.pending ?? 0;
+    const completedOrders = orders?.completed ?? 0;
 
     res.json({
       success: true,

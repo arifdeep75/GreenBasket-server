@@ -49,22 +49,20 @@ adminRouter.get("/overview", requireAuth, requireRole("admin"), async (_req, res
       totalCustomers,
       totalStoreManagers,
       storeNames,
+      productStats,
       productStoreNames,
-      totalProducts,
-      totalOrders,
-      pendingOrders,
-      deliveredOrders,
+      orderStats,
       revenue,
       recentUsers,
     ] = await Promise.all([
       users.countDocuments({ $or: [{ role: "user" }, { role: { $exists: false } }] }),
       users.countDocuments({ role: "manager" }),
       Store.distinct("name"),
+      Product.aggregate<{ _id: null; total: number }>([{ $group: { _id: null, total: { $sum: 1 } } }]),
       Product.distinct("storeName", { isActive: true }),
-      Product.countDocuments(),
-      Order.countDocuments(),
-      Order.countDocuments({ status: "pending" }),
-      Order.countDocuments({ status: "delivered" }),
+      Order.aggregate<{ _id: string; count: number }>([
+        { $group: { _id: "$status", count: { $sum: 1 } } },
+      ]),
       PaymentTransaction.aggregate<RevenueTotal>([
         { $match: { paymentStatus: "paid" } },
         { $group: { _id: null, amount: { $sum: "$amount" } } },
@@ -75,6 +73,12 @@ adminRouter.get("/overview", requireAuth, requireRole("admin"), async (_req, res
         .limit(6)
         .toArray(),
     ]);
+
+    const totalProducts = productStats[0]?.total ?? 0;
+    const ordersByStatus = new Map(orderStats.map((row) => [row._id, row.count]));
+    const totalOrders = orderStats.reduce((sum, row) => sum + row.count, 0);
+    const pendingOrders = ordersByStatus.get("pending") ?? 0;
+    const deliveredOrders = ordersByStatus.get("delivered") ?? 0;
 
     const totalStores = new Set(
       [...storeNames, ...productStoreNames].filter(

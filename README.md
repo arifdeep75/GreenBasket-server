@@ -44,7 +44,7 @@ GreenBasket connects customers with grocery stores so they can browse products, 
 | GET | `/api/uploads/:id` | Read a public product image stored in MongoDB GridFS |
 | GET | `/api/products` | Active product catalogue with search, filters, sorting, and pagination |
 
-Public `POST /api/auth/sign-up/email` accepts `role: "user"` (default) or `role: "manager"` together with `storeName` and `storeAddress`. A self-registered Store Manager gets a store record linked to their new account immediately; the `admin` role can never be self-assigned. Administrators can still create manager accounts from the admin dashboard, and deactivating a manager blocks their protected manager APIs.
+Public `POST /api/auth/sign-up/email` creates customer accounts only; submitted role values are ignored and new users receive the `user` role. Store Manager accounts and assigned stores are provisioned by administrators from the admin dashboard, which returns a generated temporary password once. Deactivating a manager blocks their protected manager APIs.
 `npm run seed:products` also creates store records and links seeded products to them. Checkout verifies current product prices and stock, reserves inventory transactionally, and creates one order per store for multi-store baskets. Paid revenue is aggregated from successful payment transaction records.
 Product image uploads accept JPEG, PNG, or WebP files up to 5 MB and are stored in MongoDB GridFS.
 

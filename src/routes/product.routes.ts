@@ -6,6 +6,7 @@ import {
   type ProductLean,
 } from "../models/product.js";
 import { Category, ensureDefaultCategories } from "../models/category.js";
+import { Store } from "../models/store.js";
 import { getActiveStoreProductScope } from "../utils/active-store-product-scope.js";
 import { ApiError } from "../utils/api-error.js";
 
@@ -42,6 +43,28 @@ productRouter.get("/categories", async (_req, res, next) => {
         id: String(category._id),
         name: category.name,
         count: counts.find((item) => item._id === category.name)?.count ?? 0,
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+productRouter.get("/stores", async (_req, res, next) => {
+  try {
+    const stores = await Store.find({ isActive: true }).sort({ name: 1 }).lean();
+    const storeIds = stores.map((store) => store._id);
+    const counts = await Product.aggregate<{ _id: Types.ObjectId; count: number }>([
+      { $match: { isActive: true, storeId: { $in: storeIds } } },
+      { $group: { _id: "$storeId", count: { $sum: 1 } } },
+    ]);
+    res.json({
+      success: true,
+      data: stores.map((store) => ({
+        id: String(store._id),
+        name: store.name,
+        address: store.address,
+        productCount: counts.find((item) => String(item._id) === String(store._id))?.count ?? 0,
       })),
     });
   } catch (error) {

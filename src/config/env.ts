@@ -11,7 +11,7 @@ const optionalString = z.preprocess(
 // must be removed before the value is used.
 const originUrl = z.url().transform((value) => value.replace(/\/+$/, ""));
 const deployedNodeEnv =
-  process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview"
+  process.env.VERCEL === "1" && process.env.VERCEL_ENV !== "development"
     ? "production"
     : undefined;
 

@@ -82,6 +82,34 @@ bonusRouter.post("/coupons", requireAuth, requireRole("admin"), async (req, res,
   }
 });
 
+const couponStatusSchema = z.object({ isActive: z.boolean() });
+
+bonusRouter.patch("/coupons/:id", requireAuth, requireRole("admin"), async (req, res, next) => {
+  try {
+    const id = getParamId(req.params.id);
+    if (!Types.ObjectId.isValid(id)) throw new ApiError(404, "Coupon not found.");
+    const parsed = couponStatusSchema.safeParse(req.body);
+    if (!parsed.success) throw new ApiError(400, "Choose whether the coupon is active.");
+    const updated = await Coupon.findByIdAndUpdate(
+      id,
+      { $set: { isActive: parsed.data.isActive } },
+      { new: true },
+    ).lean();
+    if (!updated) throw new ApiError(404, "Coupon not found.");
+    res.json({ success: true, data: updated });
+  } catch (error) { next(error); }
+});
+
+bonusRouter.delete("/coupons/:id", requireAuth, requireRole("admin"), async (req, res, next) => {
+  try {
+    const id = getParamId(req.params.id);
+    if (!Types.ObjectId.isValid(id)) throw new ApiError(404, "Coupon not found.");
+    const deleted = await Coupon.findByIdAndDelete(id).lean();
+    if (!deleted) throw new ApiError(404, "Coupon not found.");
+    res.json({ success: true, data: { id } });
+  } catch (error) { next(error); }
+});
+
 bonusRouter.post("/coupons/validate", requireAuth, requireRole("user"), async (req, res, next) => {
   try {
     const code = String(req.body.code ?? "").trim().toUpperCase();

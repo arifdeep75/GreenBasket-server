@@ -13,6 +13,7 @@ const paymentTransactionSchema = new Schema(
     amount: { type: Number, required: true, min: 0 },
     deliveryFee: { type: Number, required: true, min: 0, default: 0 },
     currency: { type: String, required: true, default: "BDT" },
+    couponCode: { type: String, default: null },
     paidAt: { type: Date, default: null },
   },
   {
@@ -42,6 +43,7 @@ export type PaymentTransactionLean = {
   amount: number;
   deliveryFee: number;
   currency: string;
+  couponCode?: string | null;
   paidAt: Date | null;
   createdAt: Date;
 };

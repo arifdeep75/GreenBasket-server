@@ -250,6 +250,7 @@ ordersRouter.post("/checkout", requireAuth, requireRole("user"), async (req, res
               amount: totalAmount,
               deliveryFee,
               currency: "BDT",
+              couponCode: couponCode ?? null,
             },
           ],
           { session },

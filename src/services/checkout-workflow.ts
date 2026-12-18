@@ -1,5 +1,6 @@
 import mongoose from "mongoose";
 import { Cart } from "../models/cart.js";
+import { Coupon } from "../models/bonus.js";
 import { Order } from "../models/order.js";
 import { PaymentTransaction } from "../models/payment-transaction.js";
 import { Product } from "../models/product.js";
@@ -80,6 +81,13 @@ export async function finalizeCheckout(
                 { session },
               );
             }
+          }
+          if (current.couponCode) {
+            await Coupon.updateOne(
+              { code: current.couponCode, usedCount: { $gt: 0 } },
+              { $inc: { usedCount: -1 } },
+              { session },
+            );
           }
         }
       } else {

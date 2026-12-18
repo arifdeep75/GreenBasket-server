@@ -25,6 +25,12 @@ function parsePositiveInt(value: unknown, fallback: number): number {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+function parsePrice(value: unknown): number | undefined {
+  if (typeof value !== "string" || value.trim() === "") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
+}
+
 productRouter.get("/categories", async (_req, res, next) => {
   try {
     await ensureDefaultCategories();
@@ -74,7 +80,7 @@ productRouter.get("/stores", async (_req, res, next) => {
 
 productRouter.get("/", async (req, res, next) => {
   try {
-    const page = parsePositiveInt(req.query.page, 1);
+    const requestedPage = parsePositiveInt(req.query.page, 1);
     const limit = Math.min(parsePositiveInt(req.query.limit, DEFAULT_LIMIT), MAX_LIMIT);
 
     const filter: QueryFilter<ProductLean> = {
@@ -93,6 +99,68 @@ productRouter.get("/", async (req, res, next) => {
 
     if (req.query.offers === "true") {
       filter.discountPercent = { $gt: 0 };
+    }
+
+    const storeParam = typeof req.query.store === "string" ? req.query.store.trim() : "";
+    const selectedStoreFilter =
+      storeParam && storeParam.toLowerCase() !== "all" ? storeParam : "";
+    if (selectedStoreFilter) {
+      const selectedStore = Types.ObjectId.isValid(selectedStoreFilter)
+        ? await Store.findOne({ _id: selectedStoreFilter, isActive: true })
+            .select("_id name")
+            .lean()
+        : await Store.findOne({
+            name: new RegExp(`^${escapeRegex(selectedStoreFilter)}$`, "i"),
+            isActive: true,
+          })
+            .select("_id name")
+            .lean();
+
+      filter.$and = [
+        ...(filter.$and ?? []),
+        selectedStore
+          ? {
+              $or: [
+                { storeId: selectedStore._id },
+                { storeId: { $exists: false }, storeName: selectedStore.name },
+              ],
+            }
+          : { _id: { $in: [] } },
+      ];
+    }
+
+    const minPrice = parsePrice(req.query.minPrice);
+    const maxPrice = parsePrice(req.query.maxPrice);
+    if (minPrice !== undefined || maxPrice !== undefined) {
+      const effectivePrice = {
+        $floor: {
+          $add: [
+            {
+              $multiply: [
+                "$regularPrice",
+                {
+                  $divide: [
+                    { $subtract: [100, { $ifNull: ["$discountPercent", 0] }] },
+                    100,
+                  ],
+                },
+              ],
+            },
+            0.5,
+          ],
+        },
+      };
+      const priceBounds: Record<string, unknown>[] = [];
+      if (minPrice !== undefined) {
+        priceBounds.push({ $gte: [effectivePrice, minPrice] });
+      }
+      if (maxPrice !== undefined) {
+        priceBounds.push({ $lte: [effectivePrice, maxPrice] });
+      }
+      filter.$and = [
+        ...(filter.$and ?? []),
+        { $expr: priceBounds.length === 1 ? priceBounds[0] : { $and: priceBounds } },
+      ];
     }
 
     const search = typeof req.query.search === "string" ? req.query.search.trim() : "";
@@ -120,10 +188,14 @@ productRouter.get("/", async (req, res, next) => {
             ? { discountPercent: -1 }
             : { createdAt: -1, _id: -1 };
 
-    const [items, total] = await Promise.all([
-      Product.find(filter).sort(sort).skip((page - 1) * limit).limit(limit).lean(),
-      Product.countDocuments(filter),
-    ]);
+    const total = await Product.countDocuments(filter);
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const page = Math.min(requestedPage, totalPages);
+    const items = await Product.find(filter)
+      .sort(sort)
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean();
 
     res.json({
       success: true,
@@ -133,7 +205,7 @@ productRouter.get("/", async (req, res, next) => {
           page,
           limit,
           total,
-          totalPages: Math.max(1, Math.ceil(total / limit)),
+          totalPages,
           hasNextPage: page * limit < total,
           hasPrevPage: page > 1,
         },
@@ -142,6 +214,9 @@ productRouter.get("/", async (req, res, next) => {
           search: search || null,
           featured: req.query.featured === "true",
           offers: req.query.offers === "true",
+          store: selectedStoreFilter || null,
+          minPrice: minPrice ?? null,
+          maxPrice: maxPrice ?? null,
         },
       },
     });

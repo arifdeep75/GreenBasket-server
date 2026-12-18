@@ -140,6 +140,9 @@ export const auth = betterAuth({
         input: true,
       },
     },
+  },
+
+  databaseHooks: {
     session: {
       create: {
         before: async (session: { userId: string }) => {
@@ -164,9 +167,6 @@ export const auth = betterAuth({
         },
       },
     },
-  },
-
-  databaseHooks: {
     user: {
       create: {
         before: async (user, context) => {
